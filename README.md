@@ -104,6 +104,15 @@ Our apps are built on top of several excellent frameworks:
 
 Some icons are have been designed using resources from Flaticon.com
 
+# Development
+
+To build docs:
+
+```
+mkdocs build
+
+``` 
+
 ## Legal
 
 Our work is licensed under CC-BY-NC, please refer to the [LICENSE](LICENSE) file in the top level directory.
