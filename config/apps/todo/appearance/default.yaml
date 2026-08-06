@@ -1,4 +1,5 @@
 # @package apps.todo
+layout: default
 add_button_color: ""
 form_background_color: "light"
 remove_button_color: "#B22222"
