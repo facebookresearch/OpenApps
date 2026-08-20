@@ -140,7 +140,7 @@ def initialize_routes_and_configure_task(config: DictConfig = None):
                 "open_apps.apps.onlineshop_app",
                 "get_onlineshop_routes",
             )
-    if java_version_high_enough:
+    if not java_version_high_enough:
         if app.config.maps.allow_planning:
             print("---> Map planning is not available without Java 21 or higher.")
             print("Turning off the planning feature for now...")
