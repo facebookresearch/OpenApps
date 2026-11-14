@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from open_apps.results_preview import cli, page as P, reproduce, runs as R
+from open_apps.results_preview import cli, document as D, page as P, reproduce, runs as R
 from open_apps.results_preview.halftone import TILE, tile
 
 
@@ -179,6 +179,20 @@ def test_runs_without_a_config_and_unfinished_runs_are_reported(tmp_path):
     assert found.unfinished == [str(running.resolve())]
 
 
+def page_doc(html: str) -> dict:
+    """The JSON document a rendered page hands its element (a data: URL)."""
+    import base64
+    import re
+
+    url = re.search(r'<openapps-leaderboard\s+src="data:application/json;base64,([^"]+)"', html)
+    return json.loads(base64.b64decode(url.group(1)))
+
+
+def rows_of(doc: dict) -> list[dict]:
+    (tab,) = doc["suites"].values()
+    return tab["rows"]
+
+
 def test_out_writes_one_self_contained_html_file(logs, tmp_path, capsys):
     out = tmp_path / "page.html"
     assert cli.main([str(logs), "--out", str(out), "--background-seed", "1"]) == 0
@@ -186,20 +200,30 @@ def test_out_writes_one_self_contained_html_file(logs, tmp_path, capsys):
     assert "1. Model-A" in printed and "66.7%" in printed and f"wrote {out}" in printed
     html = out.read_text()
     assert html.startswith("<!doctype html>")
-    assert "Model-A" in html and "Model-B" in html and "todo_<wbr>toggle" in html
-    assert "2 episodes of 2 tasks" not in html and "3 episodes of 3 tasks" in html
-    assert "webapp did not start" in html  # the errored run's message
-    # Nothing external: every asset is inline.
-    for needle in ("http://", "https://", "<link", "src=\""):
+    rows = {r["agent"]: r for r in rows_of(page_doc(html))}
+    assert set(rows) == {"Model-A", "Model-B"}
+    a = rows["Model-A"]
+    assert a["rank"] == 1 and a["details"]["totals"]["tasks"] == 3
+    assert "todo_toggle" in {e["task"] for e in a["details"]["episodes"]}
+    errors = [e["error"] for r in rows.values() for e in r["details"]["episodes"] if e["error"]]
+    assert any("webapp did not start" in m for m in errors)  # the errored run's message
+    # Nothing external: script, styles, data and texture are all data: URLs.
+    for needle in ("http://", "https://", "<link"):
         assert needle not in html
-    assert "data:image/png;base64," in html
+    for kind in ("application/json", "text/css", "text/javascript", "image/png"):
+        assert f"data:{kind};base64," in html
     assert "Save as HTML" not in html  # the save links are only on the served page
 
 
 def test_a_label_cannot_inject_markup(tmp_path):
     make_run(tmp_path / "0", agent="<script>alert(1)</script>")
     html = P.Page(R.collect([tmp_path]), background_seed=0).html()
-    assert "<script>alert(1)" not in html and "&lt;script&gt;" in html
+    # The data is base64 inside an attribute, and the element only ever sets
+    # textContent, so a label never reaches the markup.
+    assert "<script>alert(1)" not in html
+    assert rows_of(page_doc(html))[0]["agent"] == "<script>alert(1)</script>"
+    js = (P.ASSETS / "leaderboard.js").read_text()
+    assert "innerHTML" not in js and "insertAdjacentHTML" not in js
 
 
 def test_no_runs_says_where_to_run_it(tmp_path, capsys):
@@ -438,9 +462,10 @@ def test_mixed_configurations_yield_one_command_each(tmp_path):
     steps = sorted(parse_command(c.text)["browsergym_env_args.max_steps"]
                    for c in rep.commands)  # fmt: skip
     assert steps == [15, 30]
-    html = P.Page(R.collect([tmp_path]), background_seed=0).html()
-    assert "2 configurations (they differ in max steps)" in html
-    assert "Configuration 2 · 1 run" in html
+    d = D.document(R.collect([tmp_path]))
+    details = rows_of(d)[0]["details"]
+    assert any("2 configurations (they differ in max steps)" in n for n in details["command_notes"])
+    assert [c["label"] for c in details["commands"]][1].startswith("Configuration 2 · 1 run")
 
 
 def test_a_variation_that_sets_the_device_is_not_another_configuration(tmp_path):
@@ -485,8 +510,8 @@ def test_configuration_reads_none_for_null_and_varies_for_differences(tmp_path):
     assert sections["Sweep"]["grid"] == "1 task × 2 variations"
     assert sections["Sweep"]["seed"] == "1"
     assert "Code" not in sections  # no commit recorded: no line
-    html = P.Page(R.collect([tmp_path]), background_seed=0).html()
-    assert '<span class="varies">varies: 15, 30</span>' in html
+    config = rows_of(D.document(R.collect([tmp_path])))[0]["details"]["config"]
+    assert ["max steps", "varies: 15, 30"] in {s["name"]: s for s in config}["Episodes"]["items"]
 
 
 def test_reproduce_and_configuration_escape_hostile_strings(tmp_path):
@@ -495,21 +520,19 @@ def test_reproduce_and_configuration_escape_hostile_strings(tmp_path):
              agent_extra={"hostname": evil, "action_parser": evil},
              extra={"agent_config_name": evil})  # fmt: skip
     html = P.Page(R.collect([tmp_path]), background_seed=0).html()
-    assert "<img" not in html and "&lt;img src=x" in html
+    assert "<img" not in html  # data only reaches the page base64-encoded
     (row,) = R.collect([tmp_path]).rows
     args = parse_command(reproduce.commands(row.runs).commands[0].text)
     assert args["parallel_tasks.app_variations"] == [[f"apps/theme={evil}"]]
     assert args["agent"] == evil
 
 
-def test_the_copy_button_is_in_the_page_and_hidden_in_print(tmp_path):
+def test_the_reproduce_command_has_a_copy_button(tmp_path):
     sweep_runs(tmp_path, ["todo_add"], [[]])
-    html = P.Page(R.collect([tmp_path]), background_seed=0).html()
-    assert html.count('class="copy"') == 1 and 'data-copy="m1-cmd0"' in html
-    assert '<code id="m1-cmd0">uv run launch_parallel_agents.py' in html
-    assert "navigator.clipboard.writeText" in html and "execCommand" in html
-    print_css = html.split("@media print", 1)[1].split("}", 1)[0]
-    assert ".copy" in print_css and "display: none" in print_css
+    (command,) = rows_of(D.document(R.collect([tmp_path])))[0]["details"]["commands"]
+    assert command["text"].startswith("uv run launch_parallel_agents.py")
+    js = (P.ASSETS / "leaderboard.js").read_text()
+    assert 'class: "copy"' in js and "navigator.clipboard.writeText" in js
 
 
 def test_runs_with_a_bare_config_degrade_gracefully(tmp_path):
@@ -526,14 +549,14 @@ def test_runs_with_a_bare_config_degrade_gracefully(tmp_path):
     assert parse_command(rep.commands[0].text)["agent"] == reproduce.UNKNOWN_AGENT
     sections = dict(reproduce.configuration(row.runs))
     assert set(sections) == {"Sweep"}
-    html = P.Page(results, background_seed=0).html()
-    assert "replace <code>AGENT_CONFIG</code>" in html
+    notes = rows_of(D.document(results))[0]["details"]["command_notes"]
+    assert any("replace AGENT_CONFIG" in n for n in notes)
     # Runs made outside discovery carry no setup at all.
     bare = R.Run("M", "t", "default", "1/2", True, False, 3, 0.0, "/x", "/")
     assert reproduce.configuration([bare]) == []
     assert "AGENT_CONFIG" in reproduce.commands([bare]).commands[0].text
     row.runs = [bare]
-    assert "Not recorded in the runs" in P._configuration(row)
+    assert D.details(row)["config"] == []  # the page says no config was found
 
 
 def test_an_unrecorded_agent_config_is_matched_by_model_name(tmp_path, monkeypatch):
@@ -547,37 +570,43 @@ def test_an_unrecorded_agent_config_is_matched_by_model_name(tmp_path, monkeypat
     results = R.collect([tmp_path / "logs"])
     (command,) = reproduce.commands(results.rows[0].runs).commands
     assert command.agent == "the-one" and command.agent_guessed
-    assert "is the one in <code>config/agent/</code>" in P.Page(results, 0).html()
+    notes = rows_of(D.document(results))[0]["details"]["command_notes"]
+    assert any("the-one is the one in config/agent/" in n for n in notes)
     reproduce.guess_agent_config.cache_clear()
 
 
-def test_each_model_links_to_its_details_page_in_the_same_file(tmp_path):
+def test_each_model_has_a_page_with_totals_breakdowns_and_episodes(tmp_path):
     sweep_runs(tmp_path, ["todo_add", "todo_check"], [[], DARK])
-    html = P.Page(R.collect([tmp_path]), background_seed=0).html()
-    assert '<a class="model-link" href="#model/Model-A">Model-A</a>' in html
-    page = html[html.index('<article class="model-page"'):html.index("</article>")]
-    assert 'data-model="Model-A"' in page and " hidden>" in page
-    assert '<a href="#">← All models</a>' in page and "<h1>Model-A</h1>" in page
-    # Configuration, then Reproduce, then the breakdowns (open) and every episode (folded).
-    order = [page.index(h) for h in ("<h3>Configuration</h3>", "<h3>Reproduce</h3>",
-                                     "<h3>By task</h3>", "<h3>By variation</h3>", "<h3>Episodes</h3>")]  # fmt: skip
-    assert order == sorted(order)
-    assert '<details class="fold" open><summary><h3>By task</h3><span class="count">2 tasks</span>' in page
-    assert '<details class="fold"><summary><h3>Episodes</h3><span class="count">4</span>' in page
-    assert page.count('<span class="outcome ') == 4
+    (row,) = rows_of(D.document(R.collect([tmp_path])))
+    assert row["id"] == "Model-A" and row["logs"] == [str(tmp_path.resolve())]
+    t = row["details"]["totals"]
+    assert t["tasks"] == 4 and t["distinct_tasks"] == 2 and t["tokens_in"] is None
+    themes = {b["value"]: b["tasks"] for b in row["details"]["breakdowns"]["theme"]}
+    assert themes == {"default": 2, "dark": 2}
+    episodes = row["details"]["episodes"]
+    assert len(episodes) == 4 and {e["theme"] for e in episodes} == {"default", "dark"}
+    assert all(e["termination"] in ("success", "max_steps", "stopped") for e in episodes)
 
 
-def test_model_slugs_are_url_safe_and_unique():
-    rows = [R.ModelRow(label=label, rank=i + 1) for i, label in enumerate(["a b/c", "a b/c", "+++"])]
-    assert P.model_slugs(rows) == ["a-b-c", "a-b-c-2", "m3"]
+def test_the_page_routes_a_model_by_hash_and_puts_configuration_above_reproduce():
+    js = (P.ASSETS / "leaderboard.js").read_text()
+    assert 'params.set("model", v.model)' in js  # #model=<name>, so a saved file has it
+    panel = js[js.index("    config(row, d) {"):js.index("    /** The launcher commands")]
+    assert panel.index('class: "config-grid"') < panel.index("this.reproduce(d)")
 
 
-def test_variation_labels_are_shortened_for_reading():
-    german = ", ".join(["apps/theme=default"] + [f"apps/{a}/content=german" for a in ("todo", "maps")])
-    assert P.short_variation(german) == "content=german ×2 apps"
-    assert P.short_variation("apps/theme=default, apps/todo/layout=grouped_sections") == (
-        "todo layout=grouped_sections"
-    )
-    assert P.short_variation("apps/theme=default, device=phone") == "device=phone"
-    assert P.short_variation("apps/theme=dark") == "theme=dark"
-    assert P.short_variation("default") == "default"
+def test_apps_layouts_and_endings_come_from_the_run():
+    run = R.Run("M", "add_call_mom_to_my_todo", "x", "1/2", False, False, 30, 0.0, "/x", "/",
+                overrides=("apps/theme=dark", "apps/todo/layout=kanban_board", "apps/maps/layout=bottom_sheet"),
+                task_class="open_apps.tasks.tasks.AddToDoTask", ending="max_steps")  # fmt: skip
+    assert (D.app_of(run), D.layout_of(run), D.theme_of(run)) == ("todo", "kanban_board", "dark")
+    nav = R.Run("M", "nav", "x", "1/2", True, False, 3, 0.0, "/x", "/",
+                overrides=("apps/todo/layout=kanban_board",),
+                task_class="open_apps.tasks.tasks.NavigateToAppTask")  # fmt: skip
+    assert (D.app_of(nav), D.layout_of(nav)) == ("multi-app", "kanban_board")
+    assert D._episode(0, run)["termination"] == "max_steps"
+    german = R.Run("M", "t", "x", "1/2", True, False, 3, 0.0, "/x", "/",
+                   overrides=("apps/todo/content=german", "apps/maps/content=german", "apps/pop_ups=adversarial"),
+                   task_class="open_apps.tasks.tasks.AddToDoTask")  # fmt: skip
+    assert D.content_of(german) == "german, pop-ups adversarial"
+    assert D.content_of(run) == "default"

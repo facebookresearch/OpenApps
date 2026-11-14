@@ -20,7 +20,7 @@ display it prints the ``ssh -N -L`` command that brings it to your laptop
 sweep opens it when it finishes (``open_leaderboard=false`` turns that off).
 
 It is a quick look, not a benchmark: nothing checks that models ran the same
-tasks, so the Episodes and Tasks columns sit beside the rate.
+tasks, so the Tasks column sits beside the rate.
 """
 
 from open_apps.results_preview.cli import launch, main
