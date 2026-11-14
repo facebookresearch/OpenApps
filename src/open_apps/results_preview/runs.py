@@ -21,9 +21,12 @@ the config, if the run saved one, for the Reproduce command). From ``summary_inf
 ``n_steps``, and ``err_msg`` / ``stack_trace`` (an infrastructure error -- the
 web app never came up, the model server timed out -- not an agent failure).
 From ``config.yaml``: the agent (``model_pretty_name``, else ``model_name``),
-``task_name``, ``app_overrides`` (the app variation) and the seeds, plus the
+``task_name`` with that task's goal and class (its entry under ``tasks``),
+``app_overrides`` (the app variation), the device and the seeds, plus the
 few keys the details page's Reproduce and Configuration sections show (see
 :mod:`open_apps.results_preview.reproduce`), read once per config file.
+``terminated`` / ``truncated`` in ``summary_info.json`` say how an episode
+that did not succeed ended (it stopped itself, or ran out of steps).
 
 Re-runs of one cell -- the same (agent, task, variation, seed) -- count once:
 an errored run loses to one that did not error, otherwise the later run wins.
@@ -89,6 +92,12 @@ class Run:
     overrides: tuple[str, ...] = ()  # the app variation's overrides, as launched
     #: How its job was set up (shared by every run of one config file).
     setup: Optional[Setup] = field(default=None, compare=False)
+    goal: Optional[str] = None
+    task_class: Optional[str] = None  # the task's _target_, e.g. ...AddEventTask
+    device: str = "desktop"
+    viewport: Optional[tuple[int, int]] = None
+    #: success | error | max_steps | stopped (ended itself without succeeding)
+    ending: str = "stopped"
 
     @property
     def cell(self) -> tuple[str, str, str, str]:
@@ -128,8 +137,27 @@ def _top_level_blocks(text: str, keys: Iterable[str]) -> str:
     return "".join(out)
 
 
+def _task_entry(text: str, task_name: Any) -> Optional[str]:
+    """The YAML of one task's entry under the top-level ``tasks`` mapping
+    (two-space keys), without parsing the hundreds of others."""
+    if not task_name:
+        return None
+    head = f"\n  {task_name}:\n"
+    start = text.find("\ntasks:\n")
+    at = text.find(head, start) if start >= 0 else -1
+    if at < 0:
+        return None
+    out = []
+    for line in text[at + len(head):].splitlines():
+        if not line.startswith("    "):  # the next task, or the next top-level key
+            break
+        out.append(line[4:])
+    return "\n".join(out)
+
+
 def read_config(path: Path) -> dict:
-    """The identifying keys of a saved run config (see ``_CONFIG_KEYS``)."""
+    """The identifying keys of a saved run config (see ``_CONFIG_KEYS``),
+    and its task's entry as ``_task``."""
     text = Path(path).read_text(encoding="utf-8", errors="replace")
     loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
     try:
@@ -139,7 +167,29 @@ def read_config(path: Path) -> dict:
         data = yaml.load(text, Loader=loader)
     if not isinstance(data, dict):
         raise ValueError("not a mapping")
+    tasks = data.get("tasks")
+    if isinstance(tasks, dict):  # parsed whole above
+        entry = tasks.get(data.get("task_name"))
+    else:
+        try:
+            entry = yaml.load(_task_entry(text, data.get("task_name")) or "", Loader=loader)
+        except yaml.YAMLError:
+            entry = None
+    data["_task"] = entry if isinstance(entry, dict) else {}
     return data
+
+
+def _device(config: dict) -> tuple[str, Optional[tuple[int, int]]]:
+    device = config.get("device")
+    if not isinstance(device, dict):
+        return (str(device) if device else "desktop"), None
+    viewport = device.get("viewport")
+    if isinstance(viewport, (list, tuple)) and len(viewport) == 2:
+        try:
+            return str(device.get("name") or "desktop"), (int(viewport[0]), int(viewport[1]))
+        except (TypeError, ValueError):
+            pass
+    return str(device.get("name") or "desktop"), None
 
 
 def agent_name(config: dict) -> str:
@@ -213,6 +263,17 @@ def read_run(
     steps = summary.get("n_steps")
     env = config.get("browsergym_env_args") or {}
     task_seed = env.get("task_seed") if isinstance(env, dict) else None
+    task = config.get("_task") or {}
+    goal = task.get("goal")
+    device, viewport = _device(config)
+    if error:
+        ending = "error"
+    elif reward >= 1.0:
+        ending = "success"
+    elif summary.get("truncated"):
+        ending = "max_steps"
+    else:
+        ending = "stopped"
     return Run(
         agent=agent_name(config),
         task=str(config.get("task_name") or "unknown"),
@@ -227,6 +288,11 @@ def read_run(
         error=str(error).strip().splitlines()[-1][:300] if error else None,
         overrides=variation_overrides(config.get("app_overrides")),
         setup=setup,
+        goal=" ".join(str(goal).split()) if goal else None,
+        task_class=str(task.get("_target_")) if task.get("_target_") else None,
+        device=device,
+        viewport=viewport,
+        ending=ending,
     )
 
 

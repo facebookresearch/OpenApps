@@ -11,13 +11,21 @@ uv run -m open_apps.results_preview sweep sweep-rerun     # several directories 
 uv run -m open_apps.results_preview log_outputs --agent 'Qwen*' --task 'todo_*'
 ```
 
-Each row shows the success rate with its 95% (Wilson) interval, the episodes and distinct
-tasks behind it, how many runs errored, and the mean number of steps. Click a model for its
-details page: how its runs were configured and how to reproduce them, success per task and per
-app variation, every episode with its outcome, steps and job directory, any errored runs with
-their error, and the directories the runs came from. The details pages are part of the same
-file (the URL ends in `#model/<name>`), so a saved copy has them too, and the browser's Back
-button returns to the table.
+The table ranks the models by success rate, with its 95% (Wilson) interval as a whisker, and
+shows mean and total steps and the episodes scored. Column headers sort; *Success* switches
+between a percentage and 0–1. Click a model for its page:
+
+- **Totals**: success, mistakes (scored episodes that failed their check), steps (total, mean,
+  median, mean on successes). Token counts read "not reported", since `summary_info.json` has
+  none.
+- **Launch config**: the readable Configuration of its runs, then the Reproduce command(s), then
+  the log directories the runs were read from.
+- **Breakdown** by app and layout, theme, or device and viewport.
+- **Examples**: every mistake and success (and errored run), each with its goal, how it ended
+  (passed, ran out of steps, stopped, errored), its app variation and run directory.
+
+The model pages are part of the same file (`#model=<name>` in the URL), so a link opens one and a
+saved copy keeps them; the browser's Back button returns to the table.
 
 ## Reproduce and Configuration
 
@@ -37,7 +45,7 @@ that, as for a saved file, it selects the text instead).
   with the same model name, and the page says so. If none matches, the command has an
   `AGENT_CONFIG` placeholder to fill in.
 
-**Configuration** describes the same runs in words:
+**Configuration**, above Reproduce, describes the same runs in words:
 
 - *Agent*: the model, client (vLLM or an API), observation (screenshot, AXTree, HTML,
   set-of-marks), history, temperature, `max_tokens` and the coordinate grid or action parser.
@@ -83,11 +91,14 @@ nothing else (plus Hydra's overrides, if saved):
 - `summary_info.json` in the experiment directory. A run succeeded when `cum_reward >= 1.0`,
   the same rule as the launcher's W&B `success`. A run with `err_msg` set hit an
   infrastructure error (the web app or model server failed), not an agent failure. It is left
-  out of the rate and counted in the *Errored* column. `n_steps` gives the mean steps.
+  out of the rate and listed under the model's *Errored* examples. `n_steps` gives the steps;
+  `truncated` says an episode that did not succeed ran out of steps (otherwise it stopped
+  itself, e.g. with `report_infeasible`).
 - `config.yaml` in the job directory above it (written by the launcher). The model is the
-  agent's `model_pretty_name`, falling back to `model_name`. It also gives the `task_name`, the
-  sweep's `app_overrides` (the variation) and the seeds. Only the few top-level blocks the page
-  shows are parsed, once per file.
+  agent's `model_pretty_name`, falling back to `model_name`. It also gives the `task_name` with
+  that task's goal and class (the app it is in), the sweep's `app_overrides` (the variation:
+  theme, layout, content, device), the device and the seeds. Only the few top-level blocks the
+  page shows, and the one task's entry, are parsed, once per file.
 - `.hydra/overrides.yaml`, only if Hydra saved one beside the config.
 
 Re-runs of the same cell (agent, task, variation and seed) count once. An errored run loses to
@@ -95,7 +106,7 @@ one that did not error; otherwise the later run wins. So you can point it at a s
 with its re-run of the crashed jobs.
 
 It is a quick look, not a benchmark. Nothing checks that the models ran the same tasks, so
-compare the *Episodes* and *Tasks* columns as well as the rate.
+compare the *Tasks* column as well as the rate.
 
 ## Copying runs from a cluster
 
