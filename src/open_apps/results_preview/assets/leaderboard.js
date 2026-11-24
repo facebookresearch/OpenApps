@@ -39,8 +39,10 @@
   const SVG_NS = "http://www.w3.org/2000/svg";
 
   // Table columns, in order. `better` is the direction a first click sorts
-  // (best first). `total` reads row.details.totals[total]; `group: tokens`
-  // columns hide with the Tokens toggle.
+  // (best first). `total` reads row.details.totals[total], shown as `fmt`
+  // (an int by default); `group: tokens` columns hide with the Tokens toggle.
+  // Steps are split by outcome: a pooled mean moves with the success rate
+  // (passed episodes stop early, failed ones run toward max_steps).
   const COLUMNS = [
     { key: "rank", label: "Rank", kind: "rank", better: "asc" },
     { key: "agent", label: "Model", kind: "agent", better: "asc" },
@@ -48,14 +50,14 @@
       key: "success", label: "Success", kind: "rate", better: "desc",
       description: "share of scored episodes whose task check passed (cum_reward ≥ 1), with a 95% Wilson interval",
     },
+    { key: "steps_passed", label: "Steps ✓", kind: "total", total: "steps_mean_success", fmt: "mean", better: "asc", description: "mean steps of the episodes that passed" },
     {
-      key: "steps", label: "Avg steps", kind: "mean", better: "asc",
-      description: "mean steps per episode, over every run: successes and failures (a run that hits the step limit counts its full budget)",
+      key: "steps_failed", label: "Steps ✗", kind: "total", total: "steps_mean_failure", fmt: "mean", better: "asc",
+      description: "mean steps of the episodes that failed: near max steps means it ran out of steps, well below means it stopped short",
     },
     { key: "total_steps", label: "Total steps", kind: "total", total: "steps", better: "asc", description: "steps summed across every run" },
     { key: "tasks", label: "Tasks", kind: "total", total: "tasks", better: "desc", description: "episodes scored (re-runs of a cell count once; errored runs are left out)" },
-    { key: "tokens_in", label: "Input tokens", kind: "total", total: "tokens_in", better: "asc", group: "tokens", description: "prompt tokens summed across every run, where the client reported them" },
-    { key: "tokens_out", label: "Output tokens", kind: "total", total: "tokens_out", better: "asc", group: "tokens", description: "completion tokens summed across every run, where the client reported them" },
+    { key: "tokens", label: "Tokens", kind: "total", total: "tokens_mean", fmt: "compact", better: "asc", group: "tokens", description: "mean tokens (in + out) per episode, over the episodes whose agent reported them" },
   ];
   const DEFAULT_SORT = { key: "success", dir: "desc" };
 
@@ -306,7 +308,7 @@
       return (tab && (tab.rows || []).find((r) => r.id === id)) || null;
     }
 
-    // -- URL hash: #suite=align_v1&sort=steps&dir=asc&fmt=float&tokens=off&model=<id>&by=theme&ex=successes&ep=3
+    // -- URL hash: #suite=align_v1&sort=steps_passed&dir=asc&fmt=float&tokens=off&model=<id>&by=theme&ex=successes&ep=3
 
     readHash() {
       const raw = location.hash.slice(1);
@@ -564,7 +566,7 @@
           case "agent": return this.agentCell(row);
           case "rate": return this.rateCell(row[col.key], col.key);
           case "mean": return this.numCell(row[col.key] && row[col.key].rate, mean, "not reported");
-          case "total": return this.numCell(t[col.total], col.group === "tokens" ? compact : int, "not reported", col.group === "tokens" ? int(t[col.total]) : null);
+          case "total": return this.totalCell(t, col);
           default: return h("td", { text: DASH });
         }
       }));
@@ -602,6 +604,15 @@
           h("span", { class: "dot", style: `left:${clamp01(rate) * 100}%` })) : null,
         srOnly(` (${ciText})`),
       );
+    }
+
+    totalCell(t, col) {
+      const value = t[col.total];
+      if (col.fmt === "mean") return this.numCell(value, mean, "not reported");
+      if (col.fmt !== "compact") return this.numCell(value, int, "not reported");
+      const partial = isNum(t.tokens_reported) && isNum(t.tasks) && t.tokens_reported < t.tasks
+        ? ` over the ${t.tokens_reported} of ${t.tasks} episodes that reported tokens` : "";
+      return this.numCell(value, compact, "not reported", isNum(value) ? `${int(value)}${partial}` : null);
     }
 
     numCell(value, fmt, why, title) {
@@ -660,14 +671,13 @@
         h("p", { class: "tile-label", text: label }),
         h("p", { class: "tile-value", text: value }),
         sub ? h("p", { class: "tile-sub", text: sub }) : null);
-      const avgIn = isNum(t.tokens_in) && t.tasks ? t.tokens_in / t.tasks : null;
-      const avgOut = isNum(t.tokens_out) && t.tasks ? t.tokens_out / t.tasks : null;
+      const partial = isNum(t.tokens_reported) && t.tokens_reported < t.tasks ? ` · ${t.tokens_reported} of ${t.tasks} episodes reported` : "";
       return h("div", { class: "tiles" },
         tile("Success", this.rate(s.rate), isNum(t.successes) ? `${int(t.successes)} successful / ${int(t.scored)} tasks${ci}` : null, "good"),
         tile("Mistakes", int(t.mistakes), isNum(t.mistakes) && t.scored ? `${pct(t.mistakes / t.scored)} of scored episodes failed their check` : null, t.mistakes ? "bad" : "bad zero"),
-        tile("Steps", int(t.steps), isNum(t.steps_mean) ? `avg ${mean(t.steps_mean)} · median ${mean(t.steps_median)} · avg on successes ${mean(t.steps_mean_success)}` : null),
-        tile("Tokens in / out", `${compact(t.tokens_in)} / ${compact(t.tokens_out)}`,
-          isNum(avgIn) ? `${int(t.tokens_in)} in · ${int(t.tokens_out)} out · ${compact(avgIn)} / ${compact(avgOut)} per task` : "not reported by the client"),
+        tile("Steps", int(t.steps), isNum(t.steps_mean) ? `avg ${mean(t.steps_mean_success)} passed · ${mean(t.steps_mean_failure)} failed · median ${mean(t.steps_median)}` : null),
+        tile("Tokens", compact(t.tokens_mean),
+          isNum(t.tokens_mean) ? `mean in + out per episode · ${int(t.tokens)} total${partial}` : "not reported by the agent"),
       );
     }
 
@@ -690,12 +700,14 @@
     }
 
     /** The launcher commands that run the row's runs again: one per
-     *  configuration (and per tasks × variations grid), with what explains them. */
+     *  configuration (and per tasks × variations grid), with what explains them.
+     *  Folded until opened: the commands are long and only wanted when re-running. */
     reproduce(d) {
       const commands = Array.isArray(d.commands) ? d.commands : d.command ? [{ text: d.command }] : [];
       if (!commands.length) return null;
-      return h("div", { class: "command" },
-        h("p", { class: "label", text: "Reproduce" }),
+      return h("details", { class: "command reproduce" },
+        h("summary", { class: "label" }, "Reproduce",
+          h("span", { class: "count", text: `${commands.length} ${commands.length === 1 ? "command" : "commands"}` })),
         (d.command_notes || []).map((n) => h("p", { class: "muted small command-note", text: n })),
         commands.map((c) => [
           commands.length > 1 && c.label ? h("p", { class: "command-label", text: c.label }) : null,
@@ -780,7 +792,7 @@
         rows.length ? h("div", { class: "table-wrap", id: "breakdown-table", role: "tabpanel", tabindex: "0", "aria-label": `${label} breakdown` },
           h("table", { class: "board breakdown-table" },
             h("thead", {}, h("tr", {},
-              [this.by === "app" ? "App / layout" : label, "Tasks", "Success", "Mistakes", "Avg steps"].map((t, i) => h("th", { scope: "col", class: i ? "num" : null, text: t })))),
+              [this.by === "app" ? "App / layout" : label, "Tasks", "Success", "Mistakes", "Steps ✓", "Steps ✗"].map((t, i) => h("th", { scope: "col", class: i ? "num" : null, text: t })))),
             h("tbody", {}, this.by === "app"
               ? rows.flatMap((app) => [
                 this.breakdownRow(appLabel(app.value), app, maxMistakes, "group"),
@@ -803,7 +815,8 @@
         h("td", { class: "num bar-cell" },
           h("span", { class: "val", text: int(r.mistakes) }),
           h("span", { class: "meter bad", "aria-hidden": "true" }, h("span", { style: `width:${clamp01((r.mistakes || 0) / maxMistakes) * 100}%` }))),
-        h("td", { class: "num", text: mean(r.steps_mean) }),
+        h("td", { class: "num", text: mean(r.steps_mean_success) }),
+        h("td", { class: "num", text: mean(r.steps_mean_failure) }),
       );
     }
 
@@ -882,7 +895,7 @@
     episodeDetail(row, e) {
       const meta = [appLabel(e.app), `layout ${e.layout}`, `theme ${e.theme}`,
         e.content && e.content !== "default" ? `content ${e.content}` : null, e.device, `${int(e.steps)} steps`,
-        isNum(e.tokens_in) ? `${compact(e.tokens_in)} in / ${compact(e.tokens_out)} out` : null,
+        isNum(e.tokens) ? `${compact(e.tokens)} tokens` : null,
         isNum(e.wall_s) ? `${Math.round(e.wall_s)}s` : null].filter(Boolean).join(" · ");
       const verdict = {
         success: "Passed the task's check (cum_reward ≥ 1).",

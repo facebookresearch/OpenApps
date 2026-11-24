@@ -12,24 +12,27 @@ uv run -m open_apps.results_preview log_outputs --agent 'Qwen*' --task 'todo_*'
 ```
 
 The table ranks the models by success rate, with its 95% (Wilson) interval as a whisker, and
-shows mean and total steps and the episodes scored. Column headers sort; *Success* switches
-between a percentage and 0–1. Click a model for its page:
+shows the mean steps of passed (*Steps ✓*) and failed (*Steps ✗*) episodes, total steps, the
+episodes scored and the mean tokens per episode. Steps are split by outcome because a pooled
+mean moves with the success rate: passed episodes stop early, failed ones often run to
+`max_steps`. Column headers sort; *Success* switches between a percentage and 0–1, and *Tokens*
+shows or hides the token column (hidden when no run reported tokens). Click a model for its page:
 
-- **Totals**: success, mistakes (scored episodes that failed their check), steps (total, mean,
-  median, mean on successes). Token counts read "not reported", since `summary_info.json` has
-  none.
+- **Totals**: success, mistakes (scored episodes that failed their check), steps (total, mean on
+  passed and failed episodes, median) and the mean tokens (in + out) per episode.
 - **Launch config**: the readable Configuration of its runs, then the Reproduce command(s), then
   the log directories the runs were read from.
 - **Breakdown** by app and layout, theme, or device and viewport.
 - **Examples**: every mistake and success (and errored run), each with its goal, how it ended
-  (passed, ran out of steps, stopped, errored), its app variation and run directory.
+  (passed, ran out of steps, stopped, errored), its steps and tokens, its app variation and run
+  directory.
 
 The model pages are part of the same file (`#model=<name>` in the URL), so a link opens one and a
 saved copy keeps them; the browser's Back button returns to the table.
 
 ## Reproduce and Configuration
 
-**Reproduce** gives the `launch_parallel_agents.py` command that runs the model's runs again,
+**Reproduce** (folded until you open it) gives the `launch_parallel_agents.py` command that runs the model's runs again,
 built from what their `config.yaml` files record: the agent config (`agent_config_name`), the
 task names, each app variation's overrides, the seeds, `max_steps`, the device and the model
 server's hostname. A Copy button puts it on the clipboard (where the browser does not allow
@@ -93,7 +96,9 @@ nothing else (plus Hydra's overrides, if saved):
   infrastructure error (the web app or model server failed), not an agent failure. It is left
   out of the rate and listed under the model's *Errored* examples. `n_steps` gives the steps;
   `truncated` says an episode that did not succeed ran out of steps (otherwise it stopped
-  itself, e.g. with `report_infeasible`).
+  itself, e.g. with `report_infeasible`). `stats.cum_input_tokens` + `stats.cum_output_tokens`
+  give the tokens: the agent reports each step's usage and AgentLab sums it. Runs from before
+  the agent reported usage, and agents that report none, show `—`.
 - `config.yaml` in the job directory above it (written by the launcher). The model is the
   agent's `model_pretty_name`, falling back to `model_name`. It also gives the `task_name` with
   that task's goal and class (the app it is in), the sweep's `app_overrides` (the variation:

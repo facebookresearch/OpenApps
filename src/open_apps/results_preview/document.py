@@ -112,17 +112,24 @@ def _counted(runs: Sequence[Run]) -> list[Run]:
     return [r for r in runs if not r.errored]
 
 
+def _steps(runs: Sequence[Run], success: bool) -> list[int]:
+    """Steps of the episodes that passed (or failed). Kept apart: a pooled mean
+    moves with the success rate (passed episodes stop early, failed ones run
+    toward max_steps)."""
+    return [r.n_steps for r in runs if r.success == success and r.n_steps is not None]
+
+
 def _slice(value: str, runs: Sequence[Run], **extra: Any) -> dict:
     counted = _counted(runs)
     successes = sum(r.success for r in counted)
-    steps = [r.n_steps for r in counted if r.n_steps is not None]
     return {
         "value": value,
         "tasks": len(counted),
         "success_rate": successes / len(counted) if counted else None,
         "mistakes": len(counted) - successes,
         "errored": len(runs) - len(counted),
-        "steps_mean": _mean(steps),
+        "steps_mean_success": _mean(_steps(counted, True)),
+        "steps_mean_failure": _mean(_steps(counted, False)),
         **extra,
     }
 
@@ -164,7 +171,6 @@ def breakdowns(runs: Sequence[Run]) -> dict[str, list[dict]]:
 def totals(row: ModelRow) -> dict:
     counted = _counted(row.runs)
     steps = [r.n_steps for r in counted if r.n_steps is not None]
-    success_steps = [r.n_steps for r in counted if r.success and r.n_steps is not None]
     return {
         "tasks": len(counted),
         "distinct_tasks": row.tasks,
@@ -176,10 +182,12 @@ def totals(row: ModelRow) -> dict:
         "steps": sum(steps) if steps else None,
         "steps_mean": _mean(steps),
         "steps_median": float(statistics.median(steps)) if steps else None,
-        "steps_mean_success": _mean(success_steps),
-        # summary_info.json has no prompt/completion token counts.
-        "tokens_in": None,
-        "tokens_out": None,
+        "steps_mean_success": row.mean_passed_steps,
+        "steps_mean_failure": row.mean_failed_steps,
+        # Input + output, over the episodes whose agent reported usage.
+        "tokens": sum(row.tokens) if row.tokens else None,
+        "tokens_mean": row.mean_tokens,
+        "tokens_reported": len(row.tokens),
     }
 
 
@@ -244,6 +252,7 @@ def _episode(i: int, run: Run) -> dict:
         "success": None if run.errored else run.success,
         "termination": run.ending,
         "steps": run.n_steps,
+        "tokens": run.tokens,
         "error": run.error,
         "seed": run.seed,
         "dir": run.exp_dir,
@@ -303,7 +312,8 @@ def document(results: Results) -> dict:
         "title": "OpenApps Leaderboard · local preview",
         "generated_at": results.generated,
         "local": True,
-        "tokens": False,
+        # The token column starts hidden when no run reported usage.
+        "tokens": any(r.tokens is not None for r in results.runs),
         "paths": results.paths,
         "unfinished": len(results.unfinished),
         "skipped": len(results.skipped),
