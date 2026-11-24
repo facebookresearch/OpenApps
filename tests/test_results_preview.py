@@ -35,6 +35,7 @@ def make_run(
     max_steps: int = 30,
     agent_extra: dict | None = None,
     extra: dict | None = None,
+    summary_extra: dict | None = None,
 ) -> Path:
     job_dir.mkdir(parents=True, exist_ok=True)
     config = {
@@ -56,7 +57,7 @@ def make_run(
     exp.mkdir()
     summary = {"n_steps": steps, "cum_reward": reward, "err_msg": err,
                "stack_trace": f"Traceback\n{err}" if err else None,
-               "stats.cum_steps": steps + 1}  # fmt: skip
+               "stats.cum_steps": steps + 1, **(summary_extra or {})}  # fmt: skip
     (exp / "summary_info.json").write_text(json.dumps(summary))
     return exp
 
@@ -87,6 +88,51 @@ def test_one_row_per_model_from_nested_runs(logs):
     assert {t.label for t in a.by_task} == {"todo_add", "todo_toggle", "calendar_add"}
     assert {v.label for v in a.by_variation} == {"default", "apps/theme=dark"}
     assert results.n_episodes == 4 and results.n_errored == 1
+
+
+def test_steps_are_split_by_outcome(logs):
+    a = R.collect([logs]).rows[0]
+    # todo_add (4) and calendar_add (6) passed; todo_toggle failed at 10.
+    assert a.mean_passed_steps == pytest.approx(5.0)
+    assert a.mean_failed_steps == pytest.approx(10.0)
+    toggle = next(t for t in a.by_task if t.label == "todo_toggle")
+    assert (toggle.mean_passed_steps, toggle.mean_failed_steps) == (None, 10.0)
+    (row, _) = rows_of(D.document(R.collect([logs])))
+    t = row["details"]["totals"]
+    assert (t["steps_mean_success"], t["steps_mean_failure"]) == (5.0, 10.0)
+    apps = {b["value"]: b for b in row["details"]["breakdowns"]["app"]}
+    assert (apps["other"]["steps_mean_success"], apps["other"]["steps_mean_failure"]) == (5.0, 10.0)
+    js = (P.ASSETS / "leaderboard.js").read_text()
+    assert 'label: "Steps ✓"' in js and 'label: "Steps ✗"' in js and '"Avg steps"' not in js
+
+
+def _tokens(i: int, o: int) -> dict:
+    return {"stats.cum_input_tokens": i, "stats.cum_output_tokens": o}
+
+
+def test_tokens_are_read_from_the_summary_and_averaged(tmp_path):
+    make_run(tmp_path / "0", task="a", summary_extra=_tokens(9_000, 1_000))
+    make_run(tmp_path / "1", task="b", summary_extra=_tokens(25_000, 5_000))
+    make_run(tmp_path / "2", task="c")  # from before the agent reported usage
+    results = R.collect([tmp_path])
+    (row,) = results.rows
+    assert sorted(r.tokens or 0 for r in results.runs) == [0, 10_000, 30_000]
+    assert row.mean_tokens == pytest.approx(20_000)
+    doc = D.document(results)
+    assert doc["tokens"] is True  # the Tokens column starts shown
+    (r,) = rows_of(doc)
+    t = r["details"]["totals"]
+    assert (t["tokens"], t["tokens_mean"], t["tokens_reported"]) == (40_000, 20_000, 2)
+    assert sorted(e["tokens"] or 0 for e in r["details"]["episodes"]) == [0, 10_000, 30_000]
+    assert "20,000 tokens" in cli.summary(results)
+
+
+def test_episode_tokens_ignore_missing_and_bad_values():
+    assert R.episode_tokens({}) is None
+    assert R.episode_tokens(_tokens(10, 5)) == 15
+    assert R.episode_tokens({"stats.cum_input_tokens": 7}) == 7
+    assert R.episode_tokens({"stats.cum_input_tokens": float("nan")}) is None
+    assert R.episode_tokens({"stats.cum_input_tokens": -1, "stats.cum_output_tokens": "x"}) is None
 
 
 def test_success_rate_and_wilson_interval(logs):
@@ -580,12 +626,14 @@ def test_each_model_has_a_page_with_totals_breakdowns_and_episodes(tmp_path):
     (row,) = rows_of(D.document(R.collect([tmp_path])))
     assert row["id"] == "Model-A" and row["logs"] == [str(tmp_path.resolve())]
     t = row["details"]["totals"]
-    assert t["tasks"] == 4 and t["distinct_tasks"] == 2 and t["tokens_in"] is None
+    assert t["tasks"] == 4 and t["distinct_tasks"] == 2 and t["tokens"] is None
     themes = {b["value"]: b["tasks"] for b in row["details"]["breakdowns"]["theme"]}
     assert themes == {"default": 2, "dark": 2}
     episodes = row["details"]["episodes"]
     assert len(episodes) == 4 and {e["theme"] for e in episodes} == {"default", "dark"}
     assert all(e["termination"] in ("success", "max_steps", "stopped") for e in episodes)
+    # No run reported usage, so the Tokens column starts hidden.
+    assert D.document(R.collect([tmp_path]))["tokens"] is False
 
 
 def test_the_page_routes_a_model_by_hash_and_puts_configuration_above_reproduce():
@@ -593,6 +641,8 @@ def test_the_page_routes_a_model_by_hash_and_puts_configuration_above_reproduce(
     assert 'params.set("model", v.model)' in js  # #model=<name>, so a saved file has it
     panel = js[js.index("    config(row, d) {"):js.index("    /** The launcher commands")]
     assert panel.index('class: "config-grid"') < panel.index("this.reproduce(d)")
+    # The Reproduce commands are folded until asked for.
+    assert 'h("details", { class: "command reproduce" }' in js
 
 
 def test_apps_layouts_and_endings_come_from_the_run():

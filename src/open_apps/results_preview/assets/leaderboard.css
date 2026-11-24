@@ -752,6 +752,21 @@ td.col-success .val {
   margin-bottom: 6px;
 }
 
+.reproduce > summary {
+  cursor: pointer;
+}
+
+.reproduce:not([open]) > summary {
+  margin-bottom: 0;
+}
+
+.reproduce .count {
+  margin-left: 8px;
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
 .command-box {
   display: flex;
   align-items: flex-start;
