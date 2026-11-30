@@ -55,7 +55,7 @@ The shop is refused when it is not served (see `open_apps.apps.availability`).
 
 | Tool | Description |
 | --- | --- |
-| `reset(seed=None)` | Reset all apps, reload the landing page (the launcher unless `--app`) → first observation. |
+| `reset(seed=None)` | Reset all apps, reload the landing page (the launcher unless `--app`) → first observation. With `seed`, it becomes the config seed and re-seeds the apps' RNG. Without one, nothing is re-seeded: the random sequence just continues (Gymnasium's convention). |
 | `act(action, with_reward=True)` | Run a BrowserGym action string → observation. `send_msg_to_user(text)` / `report_infeasible(reason)` reply in the chat instead of touching the page. |
 | `observe()` | Current observation without acting. |
 | `screenshot()` | Current screenshot (PNG). |
