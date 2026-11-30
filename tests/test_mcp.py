@@ -323,6 +323,42 @@ class TestSeed:
         server.reset()
         assert server.config.seed == 233
 
+    def test_reset_without_seed_does_not_reseed(self, monkeypatch):
+        import random
+
+        server = self._appserver(monkeypatch)
+        server.reset(seed=7)
+        first = [random.random() for _ in range(3)]
+        server.reset()
+        assert [random.random() for _ in range(3)] != first
+
+    def test_init_seeds_rng_from_config(self, monkeypatch):
+        """The constructor seeds ``random`` from the config, like the launcher.
+
+        Runs the real ``__init__``; only the Hydra compose, route setup,
+        uvicorn server, its thread and the health check are stubbed.
+        """
+        import random
+
+        from omegaconf import OmegaConf
+
+        from open_apps.mcp import appserver
+
+        cfg = OmegaConf.create({"seed": 41, "apps": {}})
+        monkeypatch.setattr(appserver, "_load_hydra_config", lambda overrides: (cfg, "/tmp/unused"))
+        monkeypatch.setattr(appserver, "initialize_routes_and_configure_task", lambda apps: None)
+        monkeypatch.setattr(appserver.uvicorn, "Server", MagicMock())
+        monkeypatch.setattr(appserver.uvicorn, "Config", MagicMock())
+        monkeypatch.setattr(appserver.threading, "Thread", MagicMock())
+        monkeypatch.setattr(appserver, "_wait_until_healthy", lambda base_url: None)
+
+        random.seed(0)
+        appserver.AppServer("todo", port=1)
+        got = [random.random() for _ in range(3)]
+
+        random.seed(41)
+        assert got == [random.random() for _ in range(3)]
+
     def test_session_reset_forwards_seed(self):
         from open_apps.mcp.session import Session
 

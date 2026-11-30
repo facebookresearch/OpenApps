@@ -159,7 +159,9 @@ class AppServer:
 
         Args:
             seed: If given, becomes the config seed and re-seeds the RNG the
-                apps draw from before they are reset.
+                apps draw from before they are reset. If ``None``, the RNG is
+                not re-seeded and its sequence continues (Gymnasium's
+                convention).
         """
         if seed is not None:
             with open_dict(self.config):

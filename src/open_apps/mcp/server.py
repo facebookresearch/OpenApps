@@ -81,6 +81,10 @@ def _obs_result(obs) -> list:
 async def reset(seed: int | None = None):
     """Reset all apps to their initial state and reload the page.
 
+    With ``seed``, it becomes the config seed and re-seeds the apps' RNG.
+    Without one, nothing is re-seeded: the random sequence just continues
+    (Gymnasium's convention).
+
     Returns the first observation (screenshot + metadata).
     """
     return _obs_result(await _require().reset(seed=seed))
