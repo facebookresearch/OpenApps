@@ -23,12 +23,20 @@ Evaluate and train multimodal agents to use apps like humans do (by clicking, ty
 
 ## How it compares
 
-| | OpenApps | WebArena / VisualWebArena | OSWorld / Windows Agent Arena | AndroidWorld | AppWorld / τ-bench |
-| --- | --- | --- | --- | --- | --- |
-| Agent operates | 10 simulated apps in a browser | self-hosted real web apps | a full desktop OS | real Android apps | apps as APIs / tools (no UI) |
-| Footprint | one CPU, `uv sync` | Docker per site | VMs | emulator | Python |
-| Reward | app state (DB diff) | programmatic checks | per-task scripts | device state | DB state |
-| Variation | theme, layout, content, language, pop-ups, device, goal phrasing | fixed sites | fixed images | task parameters | task instances |
+| | OpenApps | MiniWoB++ | WebShop | WebArena | OSWorld | AndroidWorld |
+| --- | :---: | :---: | :---: | :---: | :---: | :---: |
+| Runs on one CPU: no Docker, VM or emulator | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ |
+| Resets in seconds | ✅ | ✅ | ✅ | ❌ | ❌ | ➖ |
+| Rewards computed from app state | ✅ | ✅ | ✅ | ➖ | ✅ | ✅ |
+| Varies appearance, layout and language | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Tasks that span several apps | ✅ | ❌ | ❌ | ✅ | ✅ | ✅ |
+| App logic you can read and change | ✅ | ✅ | ✅ | ➖ | ❌ | ❌ |
+| Screenshot + pixel actions (computer use) | ✅ | ✅ | ➖ | ✅ | ✅ | ✅ |
+| Accessibility tree / DOM | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| MCP server included | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Real-world software | ❌ | ❌ | ❌ | ✅ | ✅ | ✅ |
+
+<sub>✅ built in · ➖ partly · ❌ not built in, as far as we know at the time of writing (corrections welcome).</sub>
 
 OpenApps trades realism for control: simpler apps than GitLab or LibreOffice, in exchange
 for measuring **reliability across thousands of versions of each app**, with rewards you can
