@@ -31,8 +31,11 @@ from mcp.server.fastmcp import FastMCP, Image
 from open_apps.mcp.actions import describe as _describe_actions
 from open_apps.mcp.registry import list_variants as _list_variants
 from open_apps.mcp.session import Session
-from open_apps.tasks import list_task_keys
-from open_apps.tasks import load_task as _load_task
+from hydra.utils import instantiate
+
+from open_apps.apps.availability import onlineshop_unavailable_reason, task_needs_onlineshop
+from open_apps.tasks import list_task_groups as _list_task_groups
+from open_apps.tasks import list_task_keys, task_config
 
 
 # Process-global session (process = session).
@@ -129,7 +132,10 @@ async def act(action: str, with_reward: bool = True):
     Examples: ``mouse_click(375, 292)``, ``keyboard_type('Call Mom')``,
     ``keyboard_press('Enter')``, ``scroll(0, 300)``,
     ``mouse_drag_and_drop(10, 20, 200, 40)``, ``goto('/calendar')``.
-    Call ``describe_actions()`` for the full action space.
+    ``send_msg_to_user('It cost $99.90.')`` answers or asks the user, and
+    ``report_infeasible('No such event.')`` gives up: answer and abstention
+    tasks are scored on these. Call ``describe_actions()`` for the full
+    action space.
     """
     return _obs_result(await _require().act(action, with_reward=with_reward))
 
@@ -167,9 +173,21 @@ async def get_state() -> dict:
 
 
 @mcp.tool()
-async def list_tasks(app: str | None = None) -> list[str]:
-    """Task keys from all_tasks.yaml, optionally filtered to those starting in ``app``."""
-    return list_task_keys(app)
+async def list_task_groups() -> list[str]:
+    """Task sets under config/tasks/ (``all_tasks`` is the paper's; ``files``,
+    ``openbanking``, ``contacts``, ``passwords``, ``payments``, ...)."""
+    return _list_task_groups()
+
+
+@mcp.tool()
+async def list_tasks(app: str | None = None, group: str | None = None) -> list[str]:
+    """Task keys from every task set, or one ``group`` (see ``list_task_groups``).
+
+    ``app`` keeps the tasks that touch that app (a navigation task: that start
+    in it), so a task touching several apps is listed under each. Answer
+    tasks touch no app; find them by ``group``.
+    """
+    return list_task_keys(app, group)
 
 
 @mcp.tool()
@@ -177,10 +195,17 @@ async def load_task(key: str) -> str:
     """Bind a task (for reward scoring) by its key; returns the goal string.
 
     Call ``reset`` after this (before acting) so the initial state is
-    snapshotted for scoring.
+    snapshotted for scoring. Refuses a shop task when the shop is not served.
     """
     sess = _require()
-    task = _load_task(key)
+    cfg = task_config(key)
+    shop_off = onlineshop_unavailable_reason(sess.appserver.config.apps)
+    if shop_off and task_needs_onlineshop(cfg):
+        raise ValueError(
+            f"Task {key!r} uses the online shop, which this server does not "
+            f"serve: {shop_off}."
+        )
+    task = instantiate(cfg)
     sess.set_task(task)
     return task.goal
 

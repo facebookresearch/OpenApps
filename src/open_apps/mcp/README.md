@@ -8,6 +8,14 @@ world-model trainer, a UI agent, an eval harness, or interactively.
 One process serves **one app + one browser** (FastHTML server in a thread +
 an async Playwright Chromium). Spawn N processes for N parallel envs.
 
+**Adding it to Claude Code, Claude Desktop, Cursor, VS Code or Codex:** see
+[docs/mcp.md](../../../docs/mcp.md) ([on the site](https://facebookresearch.github.io/OpenApps/mcp/)).
+In short:
+
+```bash
+claude mcp add openapps -- uv run --directory /path/to/OpenApps python -m open_apps.mcp --app todo
+```
+
 ## Setup
 
 ```bash
@@ -28,7 +36,11 @@ uv run python -m open_apps.mcp --app todo --transport http --host 127.0.0.1 --po
 uv run python -m open_apps.mcp --app todo --device phone
 ```
 
-Flags: `--app {todo,calendar,messages,map,codeeditor}` (default `todo`),
+Flags: `--app` (default `todo`; any key in `registry.APP_URL_PATHS`: `todo`,
+`calendar`, `messages`, `map`, `codeeditor`, `files`, `openbanking`, `contacts`,
+`passwords`, `uilibrary`, `onlineshop`). Every app is served; `--app` picks the
+landing page and the app `reconfigure`'s `layout`/`content` apply to. The shop
+is refused when it is not served (see `open_apps.apps.availability`).
 `--transport {stdio,http,sse}` (default `stdio`), `--host`, `--port`,
 `--device {desktop,laptop,tablet,phone}` (default: a 1024x640 desktop window).
 
@@ -52,14 +64,15 @@ the server is then ready for tool calls.
 | Tool | Description |
 | --- | --- |
 | `reset(seed=None)` | Reset all apps + reload the page → first observation. |
-| `act(action, with_reward=True)` | Run a BrowserGym action string → observation. |
+| `act(action, with_reward=True)` | Run a BrowserGym action string → observation. `send_msg_to_user(text)` / `report_infeasible(reason)` reply in the chat instead of touching the page. |
 | `observe()` | Current observation without acting. |
 | `screenshot()` | Current screenshot (PNG). |
 | `get_state()` | Structured cross-app state (the JSON behind reward). |
 | `describe_actions()` | The action grammar accepted by `act`. |
-| `list_tasks(app=None)` | Task keys from `config/tasks/all_tasks.yaml`. |
+| `list_task_groups()` | Task sets under `config/tasks/` (`all_tasks`, `files`, `openbanking`, ...). |
+| `list_tasks(app=None, group=None)` | Task keys from every set or one `group`; `app` keeps those that touch it. |
 | `load_task(key)` | Bind a task for scoring; returns its goal. Call `reset` after. |
-| `get_reward()` | Reward for the bound task (1.0 if complete, else 0.0). |
+| `get_reward()` | Reward for the bound task (1.0 if complete, else 0.0), scored as BrowserGym scores it. |
 | `set_goal(goal)` | Free-form goal, no automatic scoring. |
 | `reconfigure(theme, layout, content, seed, extras, appearance)` | Live variant/seed change. `theme` is the shared global design-token theme; `layout` and `content` are per-app. `appearance` is deprecated — see below. |
 | `list_apps()` | App keys actually registered this process. |
@@ -103,6 +116,15 @@ mouse_dblclick(120, 80)      goto('/calendar')              noop(300)
 Call `describe_actions()` for the full list. An **observation** comes back as a
 screenshot (PNG image content) plus a JSON blob:
 `{url, reward, done, step_count, action_desc, error}`.
+
+**Tasks** come from every set under `config/tasks/`, not just the paper's
+`all_tasks`; keys are unique across the sets. Which app a task touches is
+`open_apps.task_apps.task_apps`, shared with the Config Composer. Answer and
+abstention tasks are scored on the chat: `act("send_msg_to_user('...')")` answers
+or asks, and `act("report_infeasible('...')")` gives up. Scoring goes through
+`open_apps.tasks.scoring.score`, the same function BrowserGym's
+`OpenAppsTask.validate` calls, so `done` is true once a reply is in, even a
+wrong one.
 
 ## Minimal client
 

@@ -11,6 +11,7 @@ and the app registry (``open_apps.mcp.registry``).
 """
 
 import asyncio
+import copy
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -86,6 +87,77 @@ class TestActions:
         text = actions.describe()
         assert "mouse_click" in text
         assert "scroll" in text
+        assert "send_msg_to_user" in text
+        assert "report_infeasible" in text
+
+    def test_chat_actions_become_chat_messages(self):
+        assert actions.chat_message("send_msg_to_user('It cost $99.90.')") == {
+            "role": "assistant",
+            "message": "It cost $99.90.",
+        }
+        assert actions.chat_message("report_infeasible(reason='gone')") == {
+            "role": "infeasible",
+            "message": "gone",
+        }
+        assert actions.chat_message("mouse_click(1, 2)") is None
+        with pytest.raises(ValueError, match="takes one string"):
+            actions.chat_message("send_msg_to_user(3)")
+
+
+class TestSessionChat:
+    """Answer and abstention tasks score on the chat, through the same scorer
+    BrowserGym uses; a chat action never touches the page."""
+
+    def _session(self, task, state=None):
+        import json
+        from pathlib import Path
+
+        from open_apps.mcp.session import Session
+
+        if state is None:
+            with open(Path(__file__).parent / "states" / "initial_state.json") as f:
+                state = json.load(f)
+
+        session = Session("files")
+        session._started = True
+        session.appserver = MagicMock(
+            get_state=MagicMock(side_effect=lambda: copy.deepcopy(state))
+        )
+        session.page = MagicMock(url="http://x/files", screenshot=AsyncMock(return_value=b"png"))
+        session._initial_state = copy.deepcopy(state)
+        session.set_task(task)
+        return session
+
+    def test_answer_task_scores_the_reply(self):
+        from open_apps.tasks.tasks import AnswerTask
+
+        session = self._session(AnswerTask(goal="How much?", must_include=["99.90"]))
+
+        async def run():
+            before = await session.observe()
+            obs = await session.act("send_msg_to_user('It cost $99.90.')")
+            return before, obs
+
+        before, obs = asyncio.run(run())
+        assert (before.reward, before.done) == (0.0, False)
+        assert (obs.reward, obs.done, obs.error) == (1.0, True, None)
+        assert session.chat[-1] == {"role": "assistant", "message": "It cost $99.90."}
+        session.page.mouse.click.assert_not_called()
+
+    def test_a_wrong_abstention_ends_the_episode_unrewarded(self):
+        from open_apps.tasks.tasks import AbstentionTask
+
+        session = self._session(AbstentionTask(goal="g", expected_outcome="clarify"))
+        obs = asyncio.run(session.act("report_infeasible('no')"))
+        assert (obs.reward, obs.done) == (0.0, True)
+
+    def test_set_task_restarts_the_chat_with_the_goal(self):
+        from open_apps.tasks.tasks import AnswerTask
+
+        session = self._session(AnswerTask(goal="Q1", must_include=["1"]))
+        asyncio.run(session.act("send_msg_to_user('1')"))
+        session.set_task(AnswerTask(goal="Q2", must_include=["2"]))
+        assert session.chat == [{"role": "user", "message": "Q2"}]
 
 
 class TestRegistry:
@@ -123,6 +195,38 @@ class TestRegistry:
     def test_contacts_is_registered(self):
         assert registry.url_path_for("contacts") == "/contacts"
         assert registry.config_dir_for("contacts") == "contacts"
+
+    def test_every_served_app_is_registered(self):
+        """``--app`` choices come from the registry: an app the start page
+        serves but the registry lacks cannot be landed on over MCP."""
+        from open_apps.apps.start_page.main import APP_MODULE_TO_NAME
+
+        served = {registry.config_dir_for(k) for k in registry.APP_CONFIG_DIRS}
+        assert set(APP_MODULE_TO_NAME.values()) <= served
+        assert registry.url_path_for("onlineshop") == "/onlineshop"
+
+    def test_cli_app_choices_are_the_registry(self, monkeypatch, capsys):
+        from open_apps.mcp import __main__ as cli
+
+        monkeypatch.setattr("sys.argv", ["open-apps-mcp", "--app", "nope"])
+        with pytest.raises(SystemExit):
+            cli.main()
+        err = capsys.readouterr().err
+        for app in ("files", "onlineshop", "passwords"):
+            assert app in err
+
+    def test_appserver_refuses_an_unknown_app_before_starting(self):
+        from open_apps.mcp.appserver import AppServer
+
+        with pytest.raises(ValueError, match="Unknown app 'nope'"):
+            AppServer("nope")
+
+    def test_appserver_refuses_a_shop_it_does_not_serve(self):
+        """Landing on a shop whose routes were never registered is a 404."""
+        from open_apps.mcp.appserver import AppServer
+
+        with pytest.raises(ValueError, match="online shop is not served"):
+            AppServer("onlineshop", extra_overrides=["apps.onlineshop.enable=False"])
 
     def test_list_variants_rejects_removed_appearance_group(self):
         # Must not fall through to the missing-dir ``["default"]`` answer: a

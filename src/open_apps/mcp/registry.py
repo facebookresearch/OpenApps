@@ -33,6 +33,9 @@ APP_URL_PATHS: dict[str, str] = {
     "files": "/files",
     "contacts": "/contacts",
     "passwords": "/passwords",
+    # Served only when open_apps.apps.availability says so (enabled, and a
+    # content pack with products); AppServer refuses it otherwise.
+    "onlineshop": "/onlineshop",
 }
 
 APP_CONFIG_DIRS: dict[str, str] = {
@@ -46,6 +49,7 @@ APP_CONFIG_DIRS: dict[str, str] = {
     "files": "files",
     "contacts": "contacts",
     "passwords": "passwords",
+    "onlineshop": "onlineshop",
 }
 
 
