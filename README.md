@@ -21,6 +21,30 @@ Evaluate and train multimodal agents to use apps like humans do (by clicking, ty
 ✅ **Ground truth rewards**: task rewards are based on the underlying state and all app logic is transparent in Python
 
 
+## How it compares
+
+| | OpenApps | WebArena / VisualWebArena | OSWorld / Windows Agent Arena | AndroidWorld | AppWorld / τ-bench |
+| --- | --- | --- | --- | --- | --- |
+| Agent operates | 10 simulated apps in a browser | self-hosted real web apps | a full desktop OS | real Android apps | apps as APIs / tools (no UI) |
+| Footprint | one CPU, `uv sync` | Docker per site | VMs | emulator | Python |
+| Reward | app state (DB diff) | programmatic checks | per-task scripts | device state | DB state |
+| Variation | theme, layout, content, language, pop-ups, device, goal phrasing | fixed sites | fixed images | task parameters | task instances |
+
+OpenApps trades realism for control: simpler apps than GitLab or LibreOffice, in exchange
+for measuring **reliability across thousands of versions of each app**, with rewards you can
+read in Python and resets in seconds. The same tasks and rewards are reachable three ways:
+
+- **Computer use:** screenshots in, pixel actions out (`mouse_click(375, 292)`), for native
+  computer-use models (`agent=GPT-5.5-computer-use`, `agent=UI-TARS-1.5-7B`).
+- **AXTree:** the accessibility tree in, element-id actions out (`click("42")`), the text-only
+  baseline for telling perception apart from reasoning (`agent=GPT-5.5-text-only`).
+- **MCP:** no harness. Any MCP client (Claude Code, Cursor, an RL trainer) drives the apps with
+  tool calls (`uv run python -m open_apps.mcp --app todo`).
+
+The full comparison, a SWOT analysis, and when to use each mode are in
+[docs/comparison.md](docs/comparison.md).
+
+
 ## Install
 
 1. Clone
