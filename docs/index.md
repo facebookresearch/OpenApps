@@ -462,7 +462,15 @@ sends money or buys something. `--types` and `--max-amount` are how you stay cle
 
 ## Exposing OpenApps as an MCP server
 
-If you want an agent to interact with OpenApps using [MCP](https://modelcontextprotocol.io/docs/getting-started/intro) please see `src/open_apps/mcp/README.md`.
+Any agent that speaks [MCP](https://modelcontextprotocol.io/docs/getting-started/intro)
+(Claude Code, Claude Desktop, Cursor, VS Code, Codex, your own harness) can use the apps as
+an environment and score itself against every task set:
+
+```bash
+claude mcp add openapps -- uv run --directory /path/to/OpenApps python -m open_apps.mcp --app todo
+```
+
+[OpenApps over MCP](mcp.md) has the config for each client and walks through an episode.
 
 ## Launch Agent
 

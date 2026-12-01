@@ -163,6 +163,18 @@ or stopped. A single comma-selector sweep already gives its jobs distinct
 preferred port ranges. Separate run directories protect storage but do not
 reserve ports. Hydra's own parent-level logs can still append in the logs root.
 
+### Drive the apps from your own agent (MCP)
+
+OpenApps is also an MCP server, so Claude Code, Claude Desktop, Cursor, VS Code, Codex, or any
+other MCP client can use the apps as an environment: reset, act on screenshots, and score
+against any task set.
+
+```bash
+claude mcp add openapps -- uv run --directory /path/to/OpenApps python -m open_apps.mcp --app todo
+```
+
+See [docs/mcp.md](docs/mcp.md) for the config for each client and a walkthrough of an episode.
+
 ## Environment variables
 
 Copy [`.env.example`](.env.example) and fill in what you need — `launch_agent.py` and

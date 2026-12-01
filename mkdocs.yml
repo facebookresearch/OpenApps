@@ -27,6 +27,7 @@ nav:
   - Online Shop: onlineshop.md
   - "Intro to UI Agents": Intro to UI Agents.md
   - Agents: agents.md
+  - "MCP Server": mcp.md
   - Tasks: tasks.md
   - "Inspecting the Databases": inspecting_databases.md
   - Apps:
