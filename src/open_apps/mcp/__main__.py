@@ -16,6 +16,9 @@ import argparse
 import os
 import sys
 
+# Stdlib-only, so --help stays instant (the server imports Playwright).
+from open_apps.mcp.registry import APP_URL_PATHS
+
 
 class _StdoutToStderr:
     """Keep the stdio MCP JSONRPC channel (stdout, fd 1) private.
@@ -51,7 +54,10 @@ def main() -> None:
     p.add_argument(
         "--app",
         default="todo",
-        help="App to serve: todo, calendar, messages, map, codeeditor.",
+        choices=sorted(APP_URL_PATHS),
+        help="App the browser lands on (default todo). Every app is served; "
+        "this picks the landing page and which app reconfigure's layout and "
+        "content apply to.",
     )
     p.add_argument(
         "--transport",

@@ -38,7 +38,13 @@ from open_apps.apps.start_page.main import (
     initialize_routes_and_configure_task,
     reset_all_apps,
 )
-from open_apps.mcp.registry import config_dir_for, migrate_appearance, url_path_for
+from open_apps.apps.availability import onlineshop_unavailable_reason
+from open_apps.mcp.registry import (
+    APP_URL_PATHS,
+    config_dir_for,
+    migrate_appearance,
+    url_path_for,
+)
 from open_apps.state import get_current_state
 
 
@@ -119,12 +125,22 @@ class AppServer:
         host: str = "127.0.0.1",
         extra_overrides: list[str] | None = None,
     ) -> None:
+        if app_name not in APP_URL_PATHS:
+            raise ValueError(
+                f"Unknown app {app_name!r}. Known: {', '.join(sorted(APP_URL_PATHS))}"
+            )
         self.app_name = app_name
         self.host = host
         self.port = port if port is not None else _pick_free_port(host)
         self.base_url = f"http://{host}:{self.port}"
 
         self.config, self._tmp_logs = _load_hydra_config(extra_overrides)
+        # Before any route exists: a session landing on a shop that was never
+        # registered would hand the agent a 404 to explore.
+        shop_off = onlineshop_unavailable_reason(self.config.apps)
+        if app_name == "onlineshop" and shop_off:
+            shutil.rmtree(self._tmp_logs, ignore_errors=True)
+            raise ValueError(f"The online shop is not served: {shop_off}.")
 
         # Called exactly once per process. Upstream's route getters all
         # return the shared global ``app.routes`` and this extends it, so

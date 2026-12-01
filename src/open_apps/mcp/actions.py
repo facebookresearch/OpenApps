@@ -15,6 +15,11 @@ Actions are BrowserGym action strings, e.g.::
     keyboard_press('Enter')      scroll(0, 300)
     mouse_drag_and_drop(10, 20, 200, 40)        goto('/calendar')
 
+Plus BrowserGym's two chat actions, ``send_msg_to_user(text)`` and
+``report_infeasible(reason)``: answer tasks are scored on the reply, and
+abstention tasks on asking or giving up. They do not touch the page; the
+session records them as chat (:func:`chat_message`).
+
 ``describe()`` (reused from BrowserGym) documents the space for agents.
 Strings are parsed with the stdlib ``ast`` (no bespoke grammar). Execution
 reproduces ``browsergym.core.action.functions`` one-to-one with
@@ -31,8 +36,15 @@ import ast
 from browsergym.core.action.highlevel import HighLevelActionSet
 
 
-# Canonical OpenApps action space: BrowserGym coordinate + navigation subsets.
-_ACTION_SET = HighLevelActionSet(subsets=["coord", "nav"], strict=False)
+# Canonical OpenApps action space: BrowserGym coordinate + navigation subsets,
+# plus chat and infeasibility (the -abstention agent configs' action set).
+_ACTION_SET = HighLevelActionSet(
+    subsets=["coord", "nav", "chat", "infeas"], strict=False
+)
+
+# Chat actions -> the role BrowserGym records them under, which is what
+# AbstentionTask.explicit_outcome and AnswerTask.reply read.
+CHAT_ACTION_ROLES = {"send_msg_to_user": "assistant", "report_infeasible": "infeasible"}
 
 
 def describe() -> str:
@@ -148,6 +160,22 @@ _DISPATCH = {
     "go_forward": _go_forward,
     "noop": _noop,
 }
+
+
+def chat_message(action: str) -> dict | None:
+    """The chat entry a chat action adds, or None for a page action.
+
+    Raises ``ValueError`` for an unparseable action, or a chat action whose
+    argument is not one string.
+    """
+    name, args, kwargs = _parse(action)
+    role = CHAT_ACTION_ROLES.get(name)
+    if role is None:
+        return None
+    values = [*args, *kwargs.values()]
+    if len(values) != 1 or not isinstance(values[0], str):
+        raise ValueError(f"{name} takes one string: {action!r}")
+    return {"role": role, "message": values[0]}
 
 
 async def execute(page, action: str) -> str:
