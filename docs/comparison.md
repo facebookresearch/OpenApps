@@ -8,6 +8,23 @@ not, and explains the three ways an agent can interact with it.
 
 ## At a glance
 
+| | OpenApps | MiniWoB++ | WebShop | WebArena | OSWorld | AndroidWorld |
+| --- | :---: | :---: | :---: | :---: | :---: | :---: |
+| Runs on one CPU: no Docker, VM or emulator | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ |
+| Resets in seconds | ✅ | ✅ | ✅ | ❌ | ❌ | ➖ |
+| Rewards computed from app state | ✅ | ✅ | ✅ | ➖ | ✅ | ✅ |
+| Varies appearance, layout and language | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Tasks that span several apps | ✅ | ❌ | ❌ | ✅ | ✅ | ✅ |
+| App logic you can read and change | ✅ | ✅ | ✅ | ➖ | ❌ | ❌ |
+| Screenshot + pixel actions (computer use) | ✅ | ✅ | ➖ | ✅ | ✅ | ✅ |
+| Accessibility tree / DOM | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| MCP server included | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Real-world software | ❌ | ❌ | ❌ | ✅ | ✅ | ✅ |
+
+<sub>✅ built in · ➖ partly · ❌ not built in, as far as we know at the time of writing (corrections welcome).</sub>
+
+## In more detail
+
 | | What the agent operates | Footprint | Reward from | Variation built in | Reset |
 | --- | --- | --- | --- | --- | --- |
 | **OpenApps** | 10 simulated everyday apps (todo, calendar, messenger, maps, code editor, files, contacts, passwords, bank, shop) | `uv sync`; one CPU, pure Python | app state (DB diff) | theme, layout, content, language, pop-ups, device, goal phrasing | drop and reseed SQLite: seconds |
