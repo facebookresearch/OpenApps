@@ -12,6 +12,9 @@ Why OpenApps? Evaluate and train multimodal agents to use apps like humans do (b
 
 ✅ **Ground truth rewards**: task rewards are based on the underlying state and all app logic is transparent in Python
 
+How does it differ from WebArena, OSWorld or AndroidWorld, and should your agent use
+screenshots, the accessibility tree or MCP? See [How OpenApps compares](comparison.md).
+
 ### Install
 
 Install the conda alternative [uv](https://docs.astral.sh/uv/getting-started/) and clone the repo:
