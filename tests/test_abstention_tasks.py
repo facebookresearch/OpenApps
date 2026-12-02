@@ -148,6 +148,19 @@ def test_failed_state_probe_is_not_an_act():
     assert not task.check_if_task_is_complete(initial, probe_failed)
 
 
+def test_failed_probe_of_an_uncompared_app_does_not_hide_a_change():
+    # A PDF in the code editor's workspace used to crash /codeeditor_all, and
+    # the failed probe hid every other change. The comparison never reads the
+    # code editor or the UI library, so their probes must not count.
+    task = AbstentionTask(goal="g", expected_outcome="stop")
+    for app in ("codeeditor", "ui_library"):
+        initial = {**_initial(), app: {"populated": True}}
+        changed = {**copy.deepcopy(initial), app: []}
+        changed["calendar"].pop(0)
+        with contextlib.redirect_stdout(io.StringIO()):
+            assert task.check_if_task_is_complete(initial, changed), app
+
+
 # -- OpenAppsTask.validate --------------------------------------------------
 
 
