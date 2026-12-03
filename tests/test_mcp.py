@@ -54,6 +54,15 @@ class FakePage:
 
 
 class TestActions:
+    def test_goto_resolves_an_app_path_against_the_page(self):
+        """Playwright rejects relative URLs; ``goto('/calendar')`` is the
+        documented form, so it resolves against the current page."""
+        page = MagicMock(url="http://127.0.0.1:5001/todo", goto=AsyncMock())
+        asyncio.run(actions._goto(page, "/calendar"))
+        page.goto.assert_awaited_once_with("http://127.0.0.1:5001/calendar")
+        asyncio.run(actions._goto(page, "https://example.org/x"))
+        page.goto.assert_awaited_with("https://example.org/x")
+
     def test_parse_positional(self):
         assert actions._parse("mouse_click(375, 292)") == ("mouse_click", [375, 292], {})
 
@@ -167,6 +176,8 @@ class TestRegistry:
         assert (cfg / "tasks" / "all_tasks.yaml").is_file()
 
     def test_url_path_for(self):
+        # No app is the launcher, where BrowserGym starts every episode.
+        assert registry.url_path_for(None) == "/"
         assert registry.url_path_for("map") == "/maps"
         assert registry.url_path_for("openbanking") == "/openbanking"
         assert registry.url_path_for("unknown") == "/unknown"
@@ -214,6 +225,35 @@ class TestRegistry:
         err = capsys.readouterr().err
         for app in ("files", "onlineshop", "passwords"):
             assert app in err
+
+    def test_cli_without_app_lands_on_the_launcher(self, monkeypatch):
+        """No ``--app`` clears ``OPENAPPS_APP``, even one inherited from the
+        environment, so the server lands on the launcher as BrowserGym does."""
+        import sys
+        import types
+
+        from open_apps.mcp import __main__ as cli
+
+        ran = {}
+        fake = types.ModuleType("open_apps.mcp.server")
+        fake.run = lambda transport: ran.update(app=__import__("os").environ.get("OPENAPPS_APP"))
+        monkeypatch.setitem(sys.modules, "open_apps.mcp.server", fake)
+        monkeypatch.setattr("open_apps.mcp.server", fake, raising=False)
+        monkeypatch.setenv("OPENAPPS_APP", "todo")
+        monkeypatch.setattr("sys.argv", ["open-apps-mcp", "--transport", "http"])
+        cli.main()
+        assert ran == {"app": None}
+
+    def test_per_app_reconfigure_needs_an_app_on_the_launcher(self):
+        """Without ``--app`` there is no default app for layout/content."""
+        from open_apps.mcp.appserver import AppServer
+
+        server = object.__new__(AppServer)  # no FastHTML thread needed
+        server.app_name = None
+        with pytest.raises(ValueError, match="layout and content are per-app"):
+            server.reconfigure(layout="kanban_board")
+        with pytest.raises(ValueError, match="Unknown app 'nope'"):
+            server.reconfigure(app="nope", content="german")
 
     def test_appserver_refuses_an_unknown_app_before_starting(self):
         from open_apps.mcp.appserver import AppServer
@@ -393,3 +433,34 @@ class TestEndToEnd:
                 await session.close()
 
         assert asyncio.run(run()) == 1.0
+
+    def test_navigation_task_starts_on_the_launcher(self):
+        """Without an app the session starts on the launcher, as BrowserGym's
+        ``OpenAppsTask.setup`` does, so a URL-scored navigation task is not
+        already complete after ``reset`` (landing on /todo scored
+        ``navigate_from_calendar_to_todo`` 1.0 before any action)."""
+        from hydra.utils import instantiate
+
+        from open_apps.mcp.session import Session
+        from open_apps.tasks import task_config
+
+        async def run() -> tuple[str, float, float]:
+            session = Session()
+            try:
+                await session.start()
+            except Exception as e:  # e.g. chromium not installed
+                await session.close()
+                pytest.skip(f"browser unavailable: {e}")
+            try:
+                session.set_task(instantiate(task_config("navigate_from_calendar_to_todo")))
+                await session.reset()
+                landed, before = session.page.url, await session.get_reward()
+                obs = await session.act("goto('/todo')")
+                assert obs.error is None, obs.error  # relative goto resolves
+                return landed, before, obs.reward
+            finally:
+                await session.close()
+
+        landed, before, after = asyncio.run(run())
+        assert landed.rstrip("/").count("/") == 2  # http://host:port, no path
+        assert (before, after) == (0.0, 1.0)

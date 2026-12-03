@@ -104,7 +104,7 @@ class Observation:
 class Session:
     def __init__(
         self,
-        app_name: str,
+        app_name: str | None = None,
         *,
         port: int | None = None,
         host: str = "127.0.0.1",
@@ -116,6 +116,10 @@ class Session:
     ) -> None:
         """
         Args:
+            app_name: App the browser lands on at ``reset``. ``None`` (the
+                default) is the launcher, where BrowserGym starts every
+                episode; landing inside an app instead hands URL-scored
+                navigation tasks a head start.
             device: a ``config/device/`` option name (``phone``, ``tablet``,
                 ...). Selected as a Hydra override so the *apps* see it too --
                 a phone-sized browser showing the desktop layout would be
@@ -238,6 +242,7 @@ class Session:
     async def reconfigure(
         self,
         *,
+        app: str | None = None,
         theme: str | None = None,
         layout: str | None = None,
         content: str | None = None,
@@ -250,6 +255,7 @@ class Session:
         self._require_started()
         await asyncio.to_thread(
             self.appserver.reconfigure,
+            app=app,
             theme=theme,
             layout=layout,
             content=content,
