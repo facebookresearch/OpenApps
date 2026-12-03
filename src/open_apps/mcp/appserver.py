@@ -115,17 +115,18 @@ class AppServer:
     host: str
     port: int
     config: DictConfig
-    app_name: str
+    app_name: str | None
 
     def __init__(
         self,
-        app_name: str,
+        app_name: str | None = None,
         *,
         port: int | None = None,
         host: str = "127.0.0.1",
         extra_overrides: list[str] | None = None,
     ) -> None:
-        if app_name not in APP_URL_PATHS:
+        # ``None`` lands on the launcher, as a BrowserGym episode does.
+        if app_name is not None and app_name not in APP_URL_PATHS:
             raise ValueError(
                 f"Unknown app {app_name!r}. Known: {', '.join(sorted(APP_URL_PATHS))}"
             )
@@ -173,6 +174,7 @@ class AppServer:
     def reconfigure(
         self,
         *,
+        app: str | None = None,
         theme: str | None = None,
         layout: str | None = None,
         content: str | None = None,
@@ -191,11 +193,12 @@ class AppServer:
             theme: Shared design-token theme stem under
                 ``config/apps/theme/`` (e.g. ``solarized``). Global: applies
                 to every app that renders design tokens.
+            app: App key that ``layout`` and ``content`` apply to.
+                Defaults to the landing app (``--app``); required for them
+                when the session lands on the launcher.
             layout: Per-app structure variant stem under
-                ``config/apps/<app>/layout/`` for ``self.app_name``
-                (e.g. ``kanban_board``).
-            content: Variant yaml stem under
-                ``config/apps/<app>/content/`` for ``self.app_name``.
+                ``config/apps/<app>/layout/`` (e.g. ``kanban_board``).
+            content: Variant yaml stem under ``config/apps/<app>/content/``.
             seed: Fresh integer seed for the OpenApps content samplers.
             extras: Additional dotpath overrides applied to the live
                 config in-place after compose. Example for the maps
@@ -210,14 +213,25 @@ class AppServer:
                 appearance, theme=theme, layout=layout
             )
 
-        cfg_dir = config_dir_for(self.app_name)
         overrides: list[str] = []
         if theme is not None:
             overrides.append(f"apps/theme={theme}")
-        if layout is not None:
-            overrides.append(f"apps/{cfg_dir}/layout={layout}")
-        if content is not None:
-            overrides.append(f"apps/{cfg_dir}/content={content}")
+        if layout is not None or content is not None:
+            target = app or self.app_name
+            if target is None:
+                raise ValueError(
+                    "layout and content are per-app: pass app=... (the session "
+                    "lands on the launcher, so there is no default app)."
+                )
+            if target not in APP_URL_PATHS:
+                raise ValueError(
+                    f"Unknown app {target!r}. Known: {', '.join(sorted(APP_URL_PATHS))}"
+                )
+            cfg_dir = config_dir_for(target)
+            if layout is not None:
+                overrides.append(f"apps/{cfg_dir}/layout={layout}")
+            if content is not None:
+                overrides.append(f"apps/{cfg_dir}/content={content}")
         if seed is not None:
             overrides.append(f"seed={int(seed)}")
 
@@ -244,7 +258,8 @@ class AppServer:
         return get_current_state(self.base_url)
 
     def url_for(self, app_name: str | None = None) -> str:
-        """Absolute URL of an app's landing page (defaults to ``self.app_name``)."""
+        """Absolute URL of an app's landing page. Defaults to ``self.app_name``,
+        or the launcher when the session has no landing app."""
         return f"{self.base_url}{url_path_for(app_name or self.app_name)}"
 
     def registered_apps(self) -> list[str]:

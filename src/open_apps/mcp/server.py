@@ -13,8 +13,8 @@ FastMCP lifespan, and wraps the Session's methods as MCP tools.
 Observations are returned vision-first: a screenshot image content block
 plus a JSON metadata blob ``{url, reward, done, step_count, action_desc}``.
 
-Configure via env (set by ``__main__``): ``OPENAPPS_APP`` (which app to
-serve), ``OPENAPPS_DEVICE`` (a ``config/device/`` option -- browser size,
+Configure via env (set by ``__main__``): ``OPENAPPS_APP`` (the app the
+browser lands on; unset means the launcher, as in BrowserGym), ``OPENAPPS_DEVICE`` (a ``config/device/`` option -- browser size,
 input model and the layout the apps render), ``OPENAPPS_MCP_HOST`` /
 ``OPENAPPS_MCP_PORT`` (HTTP/SSE bind).
 """
@@ -53,7 +53,7 @@ def _require() -> Session:
 @asynccontextmanager
 async def _lifespan(_server):
     global _session
-    app_name = os.environ.get("OPENAPPS_APP", "todo")
+    app_name = os.environ.get("OPENAPPS_APP") or None
     _session = Session(app_name, device=os.environ.get("OPENAPPS_DEVICE") or None)
     await _session.start()
     try:
@@ -91,6 +91,7 @@ async def reset(seed: int | None = None):
 
 @mcp.tool()
 async def reconfigure(
+    app: str | None = None,
     theme: str | None = None,
     layout: str | None = None,
     content: str | None = None,
@@ -101,7 +102,8 @@ async def reconfigure(
     """Swap theme/layout/content variant and seed (live) and re-seed app state.
 
     `theme` is the shared design-token theme and applies to every app;
-    `layout` and `content` are per-app.
+    `layout` and `content` are per-app and apply to `app` (default: the
+    `--app` the server lands on; required when it lands on the launcher).
 
     `appearance` is DEPRECATED: it names a stem from the removed `appearance`
     group and is translated onto `theme`/`layout` (`dark_theme` -> `dark`,
@@ -111,6 +113,7 @@ async def reconfigure(
     callers should use `theme`/`layout`; it will be removed in a later release.
     """
     await _require().reconfigure(
+        app=app,
         theme=theme,
         layout=layout,
         content=content,
@@ -241,7 +244,8 @@ async def list_variants(app: str, group: str) -> list[str]:
 
 @mcp.tool()
 async def app_url(app: str | None = None) -> str:
-    """Absolute URL of an app's landing page (defaults to the served app)."""
+    """Absolute URL of an app's landing page (default: where ``reset`` lands,
+    the launcher unless the server was started with ``--app``)."""
     return _require().appserver.url_for(app)
 
 

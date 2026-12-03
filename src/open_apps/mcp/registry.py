@@ -53,8 +53,13 @@ APP_CONFIG_DIRS: dict[str, str] = {
 }
 
 
-def url_path_for(app_name: str) -> str:
-    """URL path the FastHTML server exposes for an app key."""
+def url_path_for(app_name: str | None) -> str:
+    """URL path the FastHTML server exposes for an app key.
+
+    ``None`` is the launcher (``/``), where BrowserGym starts every episode.
+    """
+    if app_name is None:
+        return "/"
     return APP_URL_PATHS.get(app_name, f"/{app_name}")
 
 

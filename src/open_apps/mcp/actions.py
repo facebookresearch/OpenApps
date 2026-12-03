@@ -32,6 +32,7 @@ the action (``delta_x, delta_y``) — set by the caller, never defaulted here.
 from __future__ import annotations
 
 import ast
+from urllib.parse import urljoin
 
 from browsergym.core.action.highlevel import HighLevelActionSet
 
@@ -127,7 +128,9 @@ async def _keyboard_insert_text(page, text):
 
 
 async def _goto(page, url):
-    await page.goto(url)
+    # Playwright only takes absolute URLs, but agents (and the examples above)
+    # write app paths like '/calendar': resolve them against the current page.
+    await page.goto(urljoin(page.url, url))
 
 
 async def _go_back(page):
