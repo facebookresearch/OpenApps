@@ -253,6 +253,8 @@ def test_humanize(stem, label):
         ("GPT-5.5-computer-use", "GPT-5.5 computer use"),
         ("axtree-only", "AXTree only"),
         ("screenshot-only", "Screenshot only"),
+        ("Fara-7B", "Fara-7B"),
+        ("OpenCUA-32B", "OpenCUA 32B"),
     ],
 )
 def test_agent_labels_come_from_the_yaml(catalog, name, label):
@@ -261,8 +263,13 @@ def test_agent_labels_come_from_the_yaml(catalog, name, label):
 
 
 def test_every_agent_config_declares_a_label():
-    for path in sorted((CONFIG / "agent").glob("*.yaml")):
-        assert parse_header(path.read_text("utf-8")).label, path
+    # Name every unlabeled config at once, not just the first one found.
+    missing = [
+        path.name
+        for path in sorted((CONFIG / "agent").glob("*.yaml"))
+        if not parse_header(path.read_text("utf-8")).label
+    ]
+    assert not missing, f"add a '# label: ...' first line to: {', '.join(missing)}"
 
 
 def test_control_hint_follows_option_count(catalog):
