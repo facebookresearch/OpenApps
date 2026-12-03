@@ -79,7 +79,8 @@ def no_runs(paths: Sequence[str | Path]) -> str:
     return (
         f"No finished runs under {', '.join(map(str, paths))} on {socket.gethostname()}.\n"
         "A run is a BrowserGym experiment dir with a summary_info.json, under a job "
-        "dir with the launcher's config.yaml. Run this where the logs are (on a "
+        "dir with the launcher's config.yaml, or with the launcher's episode.json. "
+        "Run this where the logs are (on a "
         "cluster login node it prints the ssh command that brings the page to your "
         "laptop), or copy just those files down first:\n"
         f"  {RSYNC}"

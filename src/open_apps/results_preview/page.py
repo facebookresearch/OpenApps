@@ -641,7 +641,9 @@ class Page:
         where = ", ".join(f"<code>{_e(p)}</code>" for p in r.paths)
         notes = [
             "Success is BrowserGym's <code>cum_reward ≥ 1.0</code> (from each run's "
-            "<code>summary_info.json</code>), over the runs that did not error; the "
+            "<code>summary_info.json</code>, or its <code>episode.json</code> when it has "
+            "no <code>summary_info.json</code> and <code>config.yaml</code> pair), over the runs "
+            "that did not error; the "
             "interval is a 95% Wilson score interval.",
             "<b>Errored</b> runs hit an infrastructure error (<code>err_msg</code> set: "
             "the web app or model server failed), not an agent failure. They are left "
