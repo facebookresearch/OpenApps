@@ -189,7 +189,8 @@ artifacts/*
 
 CLAUDE.md
 
-tests/generated_screenshots/.runtime/*
+# save_screenshots.py output; the committed baselines are tests/reference_screenshots/
+tests/generated_screenshots/
 
 internal-*
 
