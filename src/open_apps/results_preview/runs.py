@@ -31,6 +31,15 @@ few keys the details page's Reproduce and Configuration sections show (see
 Re-runs of one cell -- the same (agent, task, variation, seed) -- count once:
 an errored run loses to one that did not error, otherwise the later run wins.
 So pointing at a sweep together with its re-run of crashed jobs is safe.
+
+An experiment directory without that pair -- no ``summary_info.json``, or no
+``config.yaml`` above it, as in a folder of episodes copied off a cluster --
+is read from its ``episode.json`` instead, if it has one: the record the
+launcher writes for the leaderboard carries its own identity (``identity``:
+agent, task, variation, seeds) next to ``cum_reward``, ``n_steps``,
+``termination`` and each step's ``tokens_in`` / ``tokens_out``. Only those keys
+are used; its app states and scores are not, so a record is never re-scored
+here. Such runs have no Reproduce section (there is no launcher config).
 """
 
 from __future__ import annotations
@@ -51,6 +60,7 @@ from open_apps.results_preview.reproduce import COMMIT_KEYS, Setup, setup_from_c
 
 SUMMARY = "summary_info.json"
 CONFIG = "config.yaml"
+EPISODE = "episode.json"
 #: Directories that never hold a run and can be large (a job's databases, the
 #: W&B cache, an episode's video folder).
 _PRUNE = {"wandb", "databases", "task_video", ".git", "node_modules", "__pycache__"}
@@ -250,6 +260,56 @@ def read_run(
     )
 
 
+def _number(value: Any) -> Optional[float]:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return float(value) if math.isfinite(value) and value >= 0 else None
+
+
+def record_tokens(steps: Any) -> Optional[int]:
+    """Input + output tokens summed over an episode record's steps, or None if
+    no step recorded any."""
+    counts = [
+        n
+        for step in steps if isinstance(step, dict)
+        for n in (_number(step.get("tokens_in")), _number(step.get("tokens_out")))
+        if n is not None
+    ]  # fmt: skip
+    return int(sum(counts)) if counts else None
+
+
+def read_episode(exp_dir: Path, root: Path) -> Run:
+    """The run in ``exp_dir`` from its ``episode.json`` alone (see the module
+    docstring)."""
+    path = exp_dir / EPISODE
+    record = json.loads(path.read_text())
+    if not isinstance(record, dict) or not isinstance(record.get("identity"), dict):
+        raise ValueError("episode.json has no identity")
+    ident = record["identity"]
+    reward = _number(record.get("cum_reward"))
+    if reward is None:  # a record without the env reward: its own task score
+        scores = record.get("scores") if isinstance(record.get("scores"), dict) else {}
+        reward = 1.0 if scores.get("task_success") is True else 0.0
+    term = record.get("termination") if isinstance(record.get("termination"), dict) else {}
+    error = term.get("err_msg") or ("error" if term.get("reason") == "error" else None)
+    steps = _number(record.get("n_steps"))
+    return Run(
+        agent=str(ident.get("agent_name") or "unknown"),
+        task=str(ident.get("task_name") or "unknown"),
+        variation=variation_label(ident.get("variation")),
+        seed=f"{ident.get('seed')}/{ident.get('task_seed')}",
+        success=reward >= 1.0,
+        errored=bool(error),
+        n_steps=int(steps) if steps is not None else None,
+        started=_started(exp_dir, path),
+        exp_dir=str(exp_dir),
+        source=_source(exp_dir, root),
+        error=str(error).strip().splitlines()[-1][:300] if error else None,
+        tokens=record_tokens(record.get("steps") or []),
+        overrides=variation_overrides(ident.get("variation")),
+    )
+
+
 # --- discovery -----------------------------------------------------------------
 
 
@@ -291,7 +351,7 @@ def find_runs(
         root = root.resolve()
         for directory, subdirs, files in os.walk(root):
             here = Path(directory)
-            if SUMMARY not in files:
+            if SUMMARY not in files and EPISODE not in files:
                 subdirs[:] = sorted(d for d in subdirs if d not in _PRUNE)
                 if "exp_args.pkl" in files:  # BrowserGym started, never finished
                     found.unfinished.append(str(here))
@@ -300,9 +360,18 @@ def find_runs(
             if here in seen:
                 continue
             seen.add(here)
-            config_path = _config_for(here, root)
+            config_path = _config_for(here, root) if SUMMARY in files else None
             if config_path is None:
-                found.skipped.append((str(here), f"no {CONFIG} beside it"))
+                if EPISODE in files:
+                    try:
+                        run = read_episode(here, root)
+                    except Exception as exc:  # noqa: BLE001
+                        found.skipped.append((str(here / EPISODE), f"unreadable: {exc}"))
+                        continue
+                    if _matches(run.agent, agents) and _matches(run.task, tasks):
+                        found.runs.append(run)
+                else:
+                    found.skipped.append((str(here), f"no {CONFIG} beside it"))
                 continue
             if config_path not in configs:
                 try:

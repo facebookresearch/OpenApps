@@ -96,6 +96,18 @@ nothing else (plus Hydra's overrides, if saved):
   shows are parsed, once per file.
 - `.hydra/overrides.yaml`, only if Hydra saved one beside the config.
 
+An experiment directory without that pair (no `summary_info.json`, or no `config.yaml` above
+it, as in a folder of episodes copied off a cluster) is read from its `episode.json` instead,
+if it has one. That record carries its own identity: the model is `identity.agent_name`, with
+the task, variation and seeds beside it. Success is its `cum_reward >= 1.0` as recorded at run
+time (the preview never re-scores app states), an `error` termination or `err_msg` marks it
+errored, and the tokens are its steps' `tokens_in` + `tokens_out`. These runs have no
+*Reproduce* section, since there is no launcher config to rebuild the command from.
+
+```bash
+uv run -m open_apps.results_preview episodes/   # a folder of episode.json files
+```
+
 Re-runs of the same cell (agent, task, variation and seed) count once. An errored run loses to
 one that did not error; otherwise the later run wins. So you can point it at a sweep together
 with its re-run of the crashed jobs.
