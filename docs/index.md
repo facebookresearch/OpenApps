@@ -288,8 +288,8 @@ and gets no fixes.
 One exception to the removal: the MCP `reconfigure` tool still accepts an
 `appearance=` argument, translates it onto `theme`/`layout` per the table
 above, and raises a `DeprecationWarning`. It exists so existing MCP clients
-keep working for one release and will be removed — see
-[`src/open_apps/mcp/README.md`](https://github.com/facebookresearch/OpenApps/blob/main/src/open_apps/mcp/README.md).
+keep working for one release and will be removed — see the
+[MCP reference](mcp-reference.md#deprecated-appearance).
 
 #### Window chrome
 
@@ -467,10 +467,13 @@ Any agent that speaks [MCP](https://modelcontextprotocol.io/docs/getting-started
 an environment and score itself against every task set:
 
 ```bash
-claude mcp add openapps -- uv run --directory /path/to/OpenApps python -m open_apps.mcp --app todo
+claude mcp add openapps -- uv run --directory /path/to/OpenApps python -m open_apps.mcp
 ```
 
-[OpenApps over MCP](mcp.md) has the config for each client and walks through an episode.
+- [OpenApps over MCP](mcp.md): the config for each client, debugging with the MCP
+  Inspector, and a walkthrough of an episode.
+- [MCP reference](mcp-reference.md): every tool and flag, the observation format, a minimal
+  Python client, and the in-process `Session` API.
 
 ## Launch Agent
 

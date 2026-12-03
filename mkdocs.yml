@@ -27,7 +27,9 @@ nav:
   - Online Shop: onlineshop.md
   - "Intro to UI Agents": Intro to UI Agents.md
   - Agents: agents.md
-  - "MCP Server": mcp.md
+  - "MCP Server":
+      - "Add to your agent": mcp.md
+      - Reference: mcp-reference.md
   - Tasks: tasks.md
   - "Inspecting the Databases": inspecting_databases.md
   - Apps:
