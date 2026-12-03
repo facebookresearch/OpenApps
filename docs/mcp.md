@@ -6,8 +6,9 @@ Cursor, VS Code, Codex, or your own harness. The agent gets tools to reset the a
 with pixel actions, read screenshots, and score itself against any OpenApps task. It needs
 no BrowserGym, no Hydra, and no launch scripts.
 
-One server process serves one app in one headless browser. All the apps run behind it, and
-`--app` only picks the page the browser lands on.
+One server process is one environment: every app, served behind one headless browser that
+starts on the launcher, as a BrowserGym episode does. `--app` is optional; it only makes the
+browser start inside one app (see [why you usually shouldn't](mcp-reference.md#launch)).
 
 ## Set up once
 
@@ -18,11 +19,12 @@ uv sync
 uv run playwright install chromium
 ```
 
-Check it starts. It prints "Setting environment for ..." and then waits for a client on
-stdin, so stop it with Ctrl-C:
+Check it starts. It prints "Setting environment for ..." once per app and then waits,
+silently, for a client on stdin: it is a stdio server, not something to type into. Stop it
+with Ctrl-C:
 
 ```bash
-uv run python -m open_apps.mcp --app todo
+uv run python -m open_apps.mcp
 ```
 
 ## Add it to your agent
@@ -30,16 +32,18 @@ uv run python -m open_apps.mcp --app todo
 Every client below launches the same command, so it works from any directory:
 
 ```bash
-uv run --directory /path/to/OpenApps python -m open_apps.mcp --app todo
+uv run --directory /path/to/OpenApps python -m open_apps.mcp
 ```
 
-Replace `/path/to/OpenApps` with your clone and `todo` with the app to start in (`files`,
-`openbanking`, `onlineshop`, `calendar`, ...; `--help` lists them).
+Replace `/path/to/OpenApps` with your clone. Clients start the server from their own working
+directory (often `/` or your home directory), so keep `--directory`: without it `uv` runs
+outside the project and the server dies with `No module named 'open_apps'` before the client
+can connect.
 
 /// tab | Claude Code
 
 ```bash
-claude mcp add openapps -- uv run --directory /path/to/OpenApps python -m open_apps.mcp --app todo
+claude mcp add openapps -- uv run --directory /path/to/OpenApps python -m open_apps.mcp
 ```
 
 `--scope project` writes it to `.mcp.json` to share with your team, and `--scope user` makes
@@ -58,7 +62,7 @@ Settings → Developer → Edit Config, which opens `claude_desktop_config.json`
     "openapps": {
       "command": "/absolute/path/to/uv",
       "args": ["run", "--directory", "/path/to/OpenApps",
-               "python", "-m", "open_apps.mcp", "--app", "todo"]
+               "python", "-m", "open_apps.mcp",]
     }
   }
 }
@@ -79,7 +83,7 @@ Restart Claude Desktop afterwards.
     "openapps": {
       "command": "uv",
       "args": ["run", "--directory", "/path/to/OpenApps",
-               "python", "-m", "open_apps.mcp", "--app", "todo"]
+               "python", "-m", "open_apps.mcp",]
     }
   }
 }
@@ -98,7 +102,7 @@ Restart Claude Desktop afterwards.
       "type": "stdio",
       "command": "uv",
       "args": ["run", "--directory", "/path/to/OpenApps",
-               "python", "-m", "open_apps.mcp", "--app", "todo"]
+               "python", "-m", "open_apps.mcp",]
     }
   }
 }
@@ -109,16 +113,15 @@ Restart Claude Desktop afterwards.
 /// tab | Codex
 
 ```bash
-codex mcp add openapps -- uv run --directory /path/to/OpenApps python -m open_apps.mcp --app todo
+codex mcp add openapps -- uv run --directory /path/to/OpenApps python -m open_apps.mcp
 ```
 
 ///
 
 /// tab | Your own harness
 
-Use the MCP Python SDK. The
-[server README](https://github.com/facebookresearch/OpenApps/blob/main/src/open_apps/mcp/README.md#minimal-client)
-has a complete client, and `Session` drives the same environment in-process, without MCP.
+Use the MCP Python SDK. The [reference](mcp-reference.md#minimal-client) has a complete
+client, and `Session` drives the same environment in-process, without MCP.
 
 ```python
 from mcp import ClientSession, StdioServerParameters
@@ -127,7 +130,7 @@ from mcp.client.stdio import stdio_client
 params = StdioServerParameters(
     command="uv",
     args=["run", "--directory", "/path/to/OpenApps",
-          "python", "-m", "open_apps.mcp", "--app", "todo"],
+          "python", "-m", "open_apps.mcp",],
 )
 async with stdio_client(params) as (read, write):
     async with ClientSession(read, write) as s:
@@ -143,7 +146,7 @@ Over HTTP, one long-running server can take clients from elsewhere, for example 
 driving apps that run on a CPU box:
 
 ```bash
-uv run python -m open_apps.mcp --app files --transport http --host 0.0.0.0 --port 8000
+uv run python -m open_apps.mcp --transport http --host 0.0.0.0 --port 8000
 claude mcp add --transport http openapps http://<host>:8000/mcp
 ```
 
@@ -152,9 +155,34 @@ over `ssh -L 8000:localhost:8000`.
 
 ### More than one app or session
 
-Each process is one environment. For parallel episodes, or to start agents in different
-apps, add one server per environment, each under its own name (`openapps-files`,
-`openapps-bank`, ...). With `--transport http`, also give each one its own `--port`.
+Each process is one environment. For parallel episodes, add one server per environment,
+each under its own name (`openapps-1`, `openapps-2`, ...). With `--transport http`, also
+give each one its own `--port`.
+
+## Debug with the MCP Inspector
+
+The [MCP Inspector](https://modelcontextprotocol.io/docs/tools/inspector) lets you call each
+tool by hand and look at the screenshots that come back. Point it at the same `--directory`
+command:
+
+```bash
+npx @modelcontextprotocol/inspector uv run --directory /path/to/OpenApps python -m open_apps.mcp
+```
+
+It opens a browser tab. Click **Connect**, then **Tools** → `list_task_groups`, `load_task`,
+`reset`, `act`. For the Inspector's terminal-only mode, add `--cli` and a method, e.g.
+`--cli ... --method tools/list`.
+
+If it won't connect:
+
+- **`No module named 'open_apps'` in the server's stderr:** the Inspector started the server
+  outside the project. Keep `--directory`, or run the Inspector from the repo root.
+- **`PORT IS IN USE at http://127.0.0.1:6274`:** an earlier Inspector is still running, and
+  the browser tab is talking to it, not to your new one. Stop it
+  (`lsof -ti tcp:6274 | xargs kill`) and launch again.
+- **The connection times out:** the server starts every app and a browser before answering,
+  which takes a few seconds and longer on a cold `uv` cache. Run the plain command once to
+  warm it, or raise the request timeout in the Inspector's **Configuration** panel.
 
 ## Run a task
 
@@ -167,7 +195,8 @@ is these calls:
    `abstention_examples`. `list_tasks(app="files")` lists the tasks that touch an app, and
    `list_tasks(group="files")` lists one set.
 2. **Bind it.** `load_task(key)` returns the goal to pursue. Then call `reset()`, which
-   restores every app and snapshots the starting state that the reward diffs against.
+   restores every app, opens the launcher, and snapshots the starting state that the reward
+   diffs against.
 3. **Act.** `act("mouse_click(375, 292)")`, `act("keyboard_type('Call Mom')")`, ... Each
    action returns a screenshot and `{url, reward, done, step_count, error}`.
    `describe_actions()` gives the full action grammar.
@@ -180,9 +209,9 @@ is these calls:
 5. **Score.** `get_reward()` returns 1.0 for a completed task and 0.0 otherwise, computed
    from the apps' state and never from the screenshot.
 
-`reconfigure(theme=..., layout=..., content=..., seed=...)` switches the variation live, so
-one server can sweep themes and languages between episodes. `list_variants(app, group)`
-lists the choices.
+`reconfigure(theme=..., app=..., layout=..., content=..., seed=...)` switches the variation
+live, so one server can sweep themes and languages between episodes. `theme` applies to every
+app; `layout` and `content` apply to `app`. `list_variants(app, group)` lists the choices.
 
 ### Watching an episode
 
@@ -192,14 +221,14 @@ click around while an episode is being scored: your changes count as the agent's
 
 ### The online shop
 
-`--app onlineshop` and the shop tasks (the purchases in `openbanking`) need the shop served.
+The shop tasks (the purchases in `openbanking`) need the shop served.
 That is the default, unless its content pack has no products or it is disabled
-(`apps.onlineshop.enable=False`). If it isn't served, the server refuses to start on it, and
-`load_task` refuses a task that needs it, each with the reason, so an episode never runs
+(`apps.onlineshop.enable=False`). If it isn't served, `load_task` refuses a task that needs
+it (and `--app onlineshop` refuses to start), each with the reason, so an episode never runs
 against a missing app.
 
 ## Reference
 
-The [server README](https://github.com/facebookresearch/OpenApps/blob/main/src/open_apps/mcp/README.md)
-covers every tool, the launch flags (`--device phone` renders the apps for a phone and sizes
-the browser to match), the observation format, and the in-process `Session` API.
+The [MCP reference](mcp-reference.md) covers every tool, the launch flags (`--device phone`
+renders the apps for a phone and sizes the browser to match), the observation format, a
+minimal client, and the in-process `Session` API.
