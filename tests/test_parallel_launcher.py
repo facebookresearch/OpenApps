@@ -518,7 +518,7 @@ http.server.HTTPServer(("127.0.0.1", port), H).serve_forever()
 '''
 
 
-def test_serve_starts_vllm_points_the_jobs_at_it_and_stops_it(tmp_path):
+def test_serve_starts_vllm_points_the_jobs_at_it_and_stops_it(tmp_path, capsys):
     from open_apps import serve as S
 
     script = tmp_path / "fake_vllm.py"
@@ -539,6 +539,8 @@ def test_serve_starts_vllm_points_the_jobs_at_it_and_stops_it(tmp_path):
     log = (tmp_path / "vllm.log").read_text()
     assert "serve org/M --host 127.0.0.1" in log and "--tensor-parallel-size 2" in log
     assert "--api-key AMI_RULZ" in log
+    printed = capsys.readouterr().out
+    assert "--api-key '***'" in printed and "AMI_RULZ" not in printed
 
 
 def test_serve_refuses_two_checkpoints_and_skips_hosted_agents():
