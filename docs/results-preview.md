@@ -1,7 +1,7 @@
 # Viewing your own runs locally
 
-To see how your models compare, point the results preview at the directory your runs are in.
-It finds every run below it, however the sweeps are nested, and ranks one row per model by
+To see how your models compare, point the results preview at the directory your runs are in:
+an ad-hoc leaderboard of your own runs, no W&B needed. It finds every run below it, however the sweeps are nested, and ranks one row per model by
 task success across every task it ran:
 
 ```bash
@@ -112,6 +112,18 @@ nothing else (plus Hydra's overrides, if saved):
   theme, layout, content, device), the device and the seeds. Only the few top-level blocks the
   page shows, and the one task's entry, are parsed, once per file.
 - `.hydra/overrides.yaml`, only if Hydra saved one beside the config.
+
+An experiment directory without that pair (no `summary_info.json`, or no `config.yaml` above
+it, as in a folder of episodes copied off a cluster) is read from its `episode.json` instead,
+if it has one. That record carries its own identity: the model is `identity.agent_name`, with
+the task, variation and seeds beside it. Success is its `cum_reward >= 1.0` as recorded at run
+time (the preview never re-scores app states), an `error` termination or `err_msg` marks it
+errored, and the tokens are its steps' `tokens_in` + `tokens_out`. These runs have no
+*Reproduce* section, since there is no launcher config to rebuild the command from.
+
+```bash
+uv run -m open_apps.results_preview episodes/   # a folder of episode.json files
+```
 
 Re-runs of the same cell (agent, task, variation and seed) count once. An errored run loses to
 one that did not error; otherwise the later run wins. So you can point it at a sweep together

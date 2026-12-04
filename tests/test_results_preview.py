@@ -240,6 +240,101 @@ def rows_of(doc: dict) -> list[dict]:
     return tab["rows"]
 
 
+def make_episode(
+    job_dir: Path,
+    *,
+    agent: str = "Qwen-X",
+    task: str = "todo_add",
+    reward: float | None = 1.0,
+    reason: str = "claim",
+    err: str | None = None,
+    steps: int = 3,
+    variation: list[str] | None = None,
+    started: str = "2025-01-01_19-42-15",
+    tokens: tuple[int, int] | None = (100, 10),
+    extra: dict | None = None,
+) -> Path:
+    """An experiment dir holding only the launcher's episode.json, as copied
+    off a cluster: no summary_info.json, no config.yaml."""
+    exp = job_dir / f"{started}_AgentArgs_on_{abs(hash((task, started))):x}_42"
+    exp.mkdir(parents=True)
+    step = {"tokens_in": tokens[0], "tokens_out": tokens[1]} if tokens else {}
+    record = {
+        "record_version": 1,
+        "identity": {"task_name": task, "agent_name": agent, "seed": 233,
+                     "task_seed": 42, "variation": variation or []},
+        # App states the preview must not need (or re-score).
+        "initial_state": {"todo": [{"id": 0}]}, "final_state": {"todo": []},
+        "termination": {"reason": reason, "final_action": None, "err_msg": err},
+        "steps": [{"step": i, **step} for i in range(steps)],
+        "n_steps": steps,
+        **({"cum_reward": reward} if reward is not None else {}),
+        **(extra or {}),
+    }  # fmt: skip
+    (exp / "episode.json").write_text(json.dumps(record))
+    return exp
+
+
+def test_episode_json_is_read_when_there_is_no_summary_and_config(tmp_path):
+    sweep = tmp_path / "2025-01-01-sweep"
+    make_episode(sweep / "0", task="a", reward=1.0, tokens=(900, 100))
+    make_episode(sweep / "1", task="b", reward=0.0, reason="max_steps", steps=30,
+                 variation=["apps/theme=dark"], tokens=(2_000, 1_000))  # fmt: skip
+    make_episode(sweep / "2", task="c", reward=0.0, reason="error", err="Traceback\nboom")
+    found = R.find_runs([tmp_path])
+    assert found.skipped == [] and found.unfinished == []
+    runs = {r.task: r for r in found.runs}
+    assert runs["a"].agent == "Qwen-X" and runs["a"].success and runs["a"].tokens == 3_000
+    assert runs["a"].seed == "233" and runs["a"].variation == "default"
+    assert runs["a"].setup is None and runs["a"].source == str(sweep.resolve())
+    b = runs["b"]
+    assert (b.success, b.n_steps, b.variation) == (False, 30, "apps/theme=dark")
+    assert b.overrides == ("apps/theme=dark",) and b.tokens == 90_000
+    assert runs["c"].errored and runs["c"].error == "boom"
+    (row,) = R.collect([tmp_path]).rows
+    assert (row.label, row.episodes, row.successes, row.errored) == ("Qwen-X", 2, 1, 1)
+    doc = page_doc(P.Page(R.collect([tmp_path]), background_seed=0).html())
+    assert [r["agent"] for r in rows_of(doc)] == ["Qwen-X"]
+
+
+def test_episode_json_without_cum_reward_uses_its_task_success_score(tmp_path):
+    make_episode(tmp_path / "0", task="a", reward=None, extra={"scores": {"task_success": True}})
+    make_episode(tmp_path / "1", task="b", reward=None, extra={"scores": None})
+    runs = {r.task: r.success for r in R.find_runs([tmp_path]).runs}
+    assert runs == {"a": True, "b": False}
+
+
+def test_summary_and_config_win_over_episode_json(tmp_path):
+    exp = make_run(tmp_path / "0", agent="From-Config", reward=1.0)
+    (exp / "episode.json").write_text(json.dumps(
+        {"identity": {"agent_name": "From-Episode", "task_name": "x"}, "cum_reward": 0.0}
+    ))  # fmt: skip
+    (run,) = R.find_runs([tmp_path]).runs
+    assert (run.agent, run.success) == ("From-Config", True)
+    assert run.setup is not None  # the launcher config's Reproduce section
+
+
+def test_an_orphan_summary_falls_back_to_its_episode_json(tmp_path):
+    exp = make_episode(tmp_path / "copied", task="a", reward=1.0)
+    (exp / "summary_info.json").write_text(json.dumps({"cum_reward": 0.0}))
+    found = R.find_runs([tmp_path])
+    assert found.skipped == [] and [(r.task, r.success) for r in found.runs] == [("a", True)]
+
+
+def test_episode_filters_and_unreadable_episodes(tmp_path):
+    make_episode(tmp_path / "0", agent="Qwen-X", task="todo_add")
+    make_episode(tmp_path / "1", agent="Gemma-Y", task="todo_add")
+    make_episode(tmp_path / "2", agent="Qwen-X", task="calendar_add")
+    bad = tmp_path / "3" / "2025-01-01_00-00-00_AgentArgs_on_z_42"
+    bad.mkdir(parents=True)
+    (bad / "episode.json").write_text(json.dumps({"no": "identity"}))
+    found = R.find_runs([tmp_path], agents=["Qwen-*"], tasks=["todo_*"])
+    assert [(r.agent, r.task) for r in found.runs] == [("Qwen-X", "todo_add")]
+    assert [(Path(w).name, why) for w, why in found.skipped] == [
+        ("episode.json", "unreadable: episode.json has no identity")
+    ]
+
+
 def test_out_writes_one_self_contained_html_file(logs, tmp_path, capsys):
     out = tmp_path / "page.html"
     assert cli.main([str(logs), "--out", str(out), "--background-seed", "1"]) == 0

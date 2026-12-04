@@ -975,7 +975,7 @@
       const method = boot && typeof boot.ci_method === "string" ? boot.ci_method : null;
       return h("div", { class: "footnote" },
         h("p", {},
-          "Success is the share of scored episodes whose task check passed (BrowserGym's cum_reward ≥ 1, from each run's summary_info.json), ",
+          "Success is the share of scored episodes whose task check passed (BrowserGym's cum_reward ≥ 1, from each run's summary_info.json, or its episode.json when it has no summary_info.json and config.yaml pair), ",
           "with a 95% Wilson interval. A mistake is a scored episode that failed its check; \"ended\" is why it stopped. ",
           "Errored runs hit an infrastructure error (the web app or model server failed), not an agent failure, and are left out of the rate. ",
           "Steps are per episode, totals are summed across every run, and re-runs of a cell count once: an errored run loses to its re-run, otherwise the later run wins. ",
