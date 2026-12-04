@@ -1,0 +1,20 @@
+# label: GLM 5.3 AXTree only
+# Zhipu GLM-5.3 served by vLLM, with the accessibility tree and no screenshot.
+# GLM-5.3 is text-only: its chat template replaces every image in a message
+# with a note that the model has no multi-modal input, so a screenshot agent
+# would act blind. This uses the bid-based action set of the axtree-only
+# preset (click, fill, ...), like GPT-5.5-text-only, and is compared against
+# the screenshot agents as a text-only baseline.
+# Its template opens every reply with a <think> block at maximum reasoning
+# effort; the reply's <action> is parsed after it.
+# Set hostname/port to your served model before running (agent.hostname=auto
+# finds it among your SLURM jobs).
+defaults:
+- default
+- axtree-only
+- _self_
+model_name: zai-org/GLM-5.3
+model_pretty_name: GLM-5.3-text-only
+hostname: null
+host_name_updated_on: null
+client_type: vllm
