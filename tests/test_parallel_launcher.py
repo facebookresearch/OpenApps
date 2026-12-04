@@ -343,6 +343,38 @@ def test_local_uses_the_supplied_launcher(catalogs, monkeypatch):
     assert calls == [(job, OpenAppsLauncher) for job in jobs]
 
 
+def test_sweep_command_is_the_typed_line_with_secrets_hidden():
+    command = parallel_launcher.sweep_command(
+        ["agents=a,b", "themes=dark,default", "agent.api_key=sk-1", "agent.max_tokens=1024",
+         "parallel_tasks.app_variations=[[apps/theme=dark]]"]
+    )  # fmt: skip
+    assert command == (
+        "uv run launch_parallel_agents.py agents=a,b themes=dark,default "
+        "agent.api_key=REDACTED agent.max_tokens=1024 "
+        "'parallel_tasks.app_variations=[[apps/theme=dark]]'"
+    )
+
+
+def test_every_job_records_the_sweep_command(catalogs, monkeypatch, tmp_path):
+    config, jobs = compose_jobs(catalogs, "parallel_tasks.task_names=[shared]")
+    ran = []
+    monkeypatch.setattr(parallel_launcher, "create_job_configs", lambda _config: jobs)
+    monkeypatch.setattr(parallel_launcher, "run_locally", lambda _c, js, *_: ran.extend(js))
+    config.cluster, config.logs_dir, config.open_leaderboard = "local", str(tmp_path), False
+    parallel_launcher.launch_parallel(config, arguments=["agents=dummy", "themes=dark"])
+    assert ran and {job.sweep_command for job in ran} == {
+        "uv run launch_parallel_agents.py agents=dummy themes=dark"
+    }
+
+
+def test_themes_selector_makes_one_variation_per_theme():
+    arguments = normalize_cli_args(["agent=dummy", "themes=dark,mono"])
+    assert 'parallel_tasks.app_variations=[["apps/theme=dark"], ["apps/theme=mono"]]' in arguments
+    assert not any(a.startswith("themes=") for a in arguments)
+    with pytest.raises(ValueError, match="themes= or parallel_tasks.app_variations="):
+        normalize_cli_args(["themes=dark", "parallel_tasks.app_variations=[[a]]"])
+
+
 def test_repeats_multiply_every_job_with_the_seed_fixed(catalogs):
     _, jobs = compose_jobs(catalogs, "parallel_tasks.repeats=2")
     assert len(jobs) == 32

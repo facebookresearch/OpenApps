@@ -12,6 +12,8 @@ import multiprocessing
 import multiprocessing.connection
 import os
 from pathlib import Path
+import re
+import shlex
 import signal
 import socket
 import subprocess
@@ -45,6 +47,9 @@ def normalize_cli_args(arguments: Sequence[str]) -> list[str]:
     selectors = []
     for argument in arguments:
         key, separator, value = argument.partition("=")
+        if separator and key == "themes":
+            selectors.append(theme_variations(parser, argument, arguments))
+            continue
         if not separator or key not in ("tasks", "agents"):
             normalized.append(argument)
             continue
@@ -84,6 +89,37 @@ def normalize_cli_args(arguments: Sequence[str]) -> list[str]:
         len(normalized),
     )
     return [*normalized[:insertion_point], *selectors, *normalized[insertion_point:]]
+
+
+def theme_variations(
+    parser: OverridesParser, argument: str, arguments: Sequence[str]
+) -> str:
+    """``themes=dark,default``: one app variation per theme, every app on it
+    (``parallel_tasks.app_variations=[["apps/theme=dark"], ...]``)."""
+    if any(a.startswith("parallel_tasks.app_variations=") for a in arguments):
+        raise ValueError("Choose either themes= or parallel_tasks.app_variations=, not both")
+    override = parser.parse_override(argument)
+    themes = (
+        list(override.sweep_iterator()) if override.is_sweep_override() else [override.value()]
+    )
+    if not themes or any(not isinstance(theme, str) or not theme for theme in themes):
+        raise ValueError("themes= requires nonempty theme names")
+    variations = [[f"apps/theme={theme.removesuffix('.yaml')}"] for theme in themes]
+    return f"parallel_tasks.app_variations={json.dumps(variations)}"
+
+
+#: Keys whose value a recorded sweep command hides: it is saved in every job's
+#: config.yaml and shown on the results page.
+_SECRET_KEY = re.compile(r"api_?key|access_key|secret|password|session_token", re.IGNORECASE)
+
+
+def sweep_command(arguments: Sequence[str], script: str = "launch_parallel_agents.py") -> str:
+    """The sweep's command line as typed, secret values hidden."""
+    shown = []
+    for argument in arguments:
+        key, separator, _ = argument.partition("=")
+        shown.append(f"{key}=REDACTED" if separator and _SECRET_KEY.search(key) else argument)
+    return shlex.join(["uv", "run", script, *shown])
 
 
 def create_job_configs(
@@ -568,9 +604,16 @@ def run_via_slurm(
 
 
 def launch_parallel(
-    config: DictConfig, launcher_class: type[AgentLauncher] = AgentLauncher
+    config: DictConfig,
+    launcher_class: type[AgentLauncher] = AgentLauncher,
+    arguments: Optional[Sequence[str]] = None,
 ) -> list[submitit.Job]:
-    """Run a sweep using an importable launcher class, including downstream ones."""
+    """Run a sweep using an importable launcher class, including downstream ones.
+
+    ``arguments`` are the command-line arguments as typed, before
+    :func:`normalize_cli_args` (default: ``sys.argv[1:]``). Every job records
+    them as ``sweep_command``, which the results page shows under its table.
+    """
     cluster = config.get("cluster")
     if cluster not in ("local", "slurm"):
         raise ValueError(f"cluster={cluster} is not supported for parallel agents")
@@ -596,6 +639,14 @@ def launch_parallel(
     Path(config.logs_dir).chmod(0o755)
     print(f"Run directory: {config.logs_dir}")
     jobs = create_job_configs(config)
+    script = Path(sys.argv[0]).name
+    command = sweep_command(
+        sys.argv[1:] if arguments is None else arguments,
+        script if script.endswith(".py") else "launch_parallel_agents.py",
+    )
+    for job_config in jobs:
+        with open_dict(job_config):
+            job_config.sweep_command = command
     for (model, port), host in resolve_auto_hostnames(jobs).items():
         print(f"agent.hostname=auto: {model} is served on {host}:{port}")
     if config.get("use_wandb"):
