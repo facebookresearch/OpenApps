@@ -173,6 +173,9 @@ def create_job_configs(
 
 #: ``agent.hostname=auto``: find the node serving the agent's model.
 AUTO_HOST = "auto"
+#: The ports ``auto`` tries after the agent's own, so several model servers
+#: can share a node, each on its own port.
+AUTO_PORTS = range(8000, 8010)
 
 
 def running_job_nodes() -> list[str]:
@@ -214,31 +217,34 @@ def find_vllm_host(
     api_key: Optional[str] = None,
     nodes: Optional[Sequence[str]] = None,
     probe: Callable[..., bool] = serves_model,
-) -> str:
-    """The first of this user's running job nodes serving ``model`` on
-    ``port``. It probes what each node serves, so it does not matter how the
-    vLLM job was started."""
+) -> tuple[str, str]:
+    """``(node, port)``: the first of this user's running job nodes serving
+    ``model``, on ``port`` or else one of :data:`AUTO_PORTS`. It probes what
+    each node serves, so it does not matter how the vLLM job was started."""
     if nodes is None:
         try:
             nodes = running_job_nodes()
         except (OSError, subprocess.CalledProcessError) as exc:
             raise RuntimeError(f"agent.hostname=auto needs SLURM's squeue: {exc}") from exc
     own = socket.gethostname().split(".")[0]
+    ports = [str(port)] + [str(p) for p in AUTO_PORTS if str(p) != str(port)]
     for node in [n for n in nodes if n != own] + [n for n in nodes if n == own]:
-        if probe(node, port, model, api_key):
-            return node
+        for candidate in ports:
+            if probe(node, candidate, model, api_key):
+                return node, candidate
     raise RuntimeError(
         f"agent.hostname=auto: none of your running jobs ({', '.join(nodes) or 'none'}) "
-        f"serves {model!r} on port {port}. Is the vLLM job running (squeue --me)? "
-        "Or set agent.hostname=<node>."
+        f"serves {model!r} on port {port} or {AUTO_PORTS.start}-{AUTO_PORTS.stop - 1}. "
+        "Is the vLLM job running (squeue --me)? Or set agent.hostname=<node>."
     )
 
 
 def resolve_auto_hostnames(
-    jobs: Sequence[DictConfig], find: Callable[..., str] = find_vllm_host
-) -> dict[tuple[str, str], str]:
-    """Point every job whose agent says ``hostname: auto`` at the node serving
-    its model, one lookup per (model, port). Returns what was found.
+    jobs: Sequence[DictConfig], find: Callable[..., tuple[str, str]] = find_vllm_host
+) -> dict[tuple[str, str], tuple[str, str]]:
+    """Point every job whose agent says ``hostname: auto`` at the node and
+    port serving its model, one lookup per (model, port). Returns what was
+    found.
 
     Only self-hosted (``client_type: vllm``) agents are looked up, so one
     ``agent.hostname=auto`` covers an ``agents=`` sweep that mixes them with
@@ -254,7 +260,7 @@ def resolve_auto_hostnames(
         if key not in found:
             found[key] = find(key[0], key[1], agent.get("api_key"))
         with open_dict(agent):
-            agent.hostname = found[key]
+            agent.hostname, agent.port = found[key]
     return found
 
 
@@ -647,7 +653,7 @@ def launch_parallel(
     for job_config in jobs:
         with open_dict(job_config):
             job_config.sweep_command = command
-    for (model, port), host in resolve_auto_hostnames(jobs).items():
+    for (model, _), (host, port) in resolve_auto_hostnames(jobs).items():
         print(f"agent.hostname=auto: {model} is served on {host}:{port}")
     if config.get("use_wandb"):
         print(f"W&B group: {label_wandb_runs(jobs, Path(config.logs_dir).name)}")

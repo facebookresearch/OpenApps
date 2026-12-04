@@ -329,9 +329,10 @@ srun --account=... --qos=... --partition=... --cpus-per-task=8 --mem=40G --time=
 ```
 
 - `agent.hostname=auto` lists your running jobs (`squeue --me`), expands their
-  nodelists and probes `http://<node>:<agent.port>/v1/models` (port 8000 by
-  default, with `agent.api_key` if the server needs one) for the agent's
-  `model_name`. Every job of one model goes to the node found for it.
+  nodelists and probes `http://<node>:<port>/v1/models` (with `agent.api_key`
+  if the server needs one) for the agent's `model_name`, on `agent.port` (8000
+  by default) and then on 8000-8009, so several servers can share a node, each
+  on its own port. Every job of one model goes to the node and port found for it.
 - With `use_wandb=True`, a sweep's runs share one W&B group (the `run-<id>`
   name) with the agent as `job_type`.
 

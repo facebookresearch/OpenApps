@@ -435,12 +435,13 @@ def test_auto_hostname_points_each_model_at_the_node_serving_it():
 
     def find(model, port, api_key):
         looked_up.append((model, port))
-        return {"org/a": "node-1", "org/b": "node-2"}[model]
+        return {"org/a": ("node-1", "8000"), "org/b": ("node-2", "8003")}[model]
 
     found = parallel_launcher.resolve_auto_hostnames(jobs, find=find)
     assert [j.agent.hostname for j in jobs] == ["node-1", "node-1", "node-2", "pinned"]
+    assert [j.agent.get("port") for j in jobs] == ["8000", "8000", "8003", None]
     assert looked_up == [("org/a", "8000"), ("org/b", "9000")]  # once per model and port
-    assert found == {("org/a", "8000"): "node-1", ("org/b", "9000"): "node-2"}
+    assert found == {("org/a", "8000"): ("node-1", "8000"), ("org/b", "9000"): ("node-2", "8003")}
 
 
 def test_auto_hostname_skips_hosted_agents_in_a_mixed_sweep():
@@ -448,15 +449,18 @@ def test_auto_hostname_skips_hosted_agents_in_a_mixed_sweep():
         OmegaConf.create({"agent": {"hostname": "auto", "model_name": "org/a", "client_type": "vllm"}}),
         OmegaConf.create({"agent": {"hostname": "auto", "model_name": "gpt", "client_type": "openai"}}),
     ]
-    found = parallel_launcher.resolve_auto_hostnames(jobs, find=lambda *_: "node-1")
-    assert found == {("org/a", "8000"): "node-1"}
+    found = parallel_launcher.resolve_auto_hostnames(jobs, find=lambda *_: ("node-1", "8000"))
+    assert found == {("org/a", "8000"): ("node-1", "8000")}
     assert [j.agent.hostname for j in jobs] == ["node-1", "auto"]
 
 
 def test_find_vllm_host_picks_the_node_serving_the_model_and_says_when_none_does():
-    serving = {"gpu-2": "org/a"}
-    probe = lambda node, port, model, key: serving.get(node) == model  # noqa: E731
-    assert parallel_launcher.find_vllm_host("org/a", nodes=["gpu-1", "gpu-2"], probe=probe) == "gpu-2"
+    serving = {("gpu-2", "8000"): "org/a", ("gpu-1", "8004"): "org/b"}
+    probe = lambda node, port, model, key: serving.get((node, port)) == model  # noqa: E731
+    nodes = ["gpu-1", "gpu-2"]
+    assert parallel_launcher.find_vllm_host("org/a", nodes=nodes, probe=probe) == ("gpu-2", "8000")
+    # Several servers on one node: each on its own port in AUTO_PORTS.
+    assert parallel_launcher.find_vllm_host("org/b", nodes=nodes, probe=probe) == ("gpu-1", "8004")
     with pytest.raises(RuntimeError, match="none of your running jobs"):
         parallel_launcher.find_vllm_host("org/z", nodes=["gpu-1", "gpu-2"], probe=probe)
 
