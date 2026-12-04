@@ -51,7 +51,7 @@ the server is then ready for tool calls.
 
 | Tool | Description |
 | --- | --- |
-| `reset(seed=None)` | Reset all apps + reload the page → first observation. |
+| `reset(seed=None)` | Reset all apps + reload the page → first observation. With `seed`, it becomes the config seed and re-seeds the apps' RNG. Without one, nothing is re-seeded: the random sequence just continues (Gymnasium's convention). |
 | `act(action, with_reward=True)` | Run a BrowserGym action string → observation. |
 | `observe()` | Current observation without acting. |
 | `screenshot()` | Current screenshot (PNG). |
