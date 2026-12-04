@@ -6,7 +6,8 @@ import playwright.sync_api
 from playwright.sync_api import sync_playwright
 import wandb
 from browsergym.core.task import AbstractBrowserTask
-from open_apps.tasks.tasks import AbstentionTask, AnswerTask, Task
+from open_apps.tasks.scoring import score
+from open_apps.tasks.tasks import Task
 from open_apps.state import get_current_state, safe_get_json  # noqa: F401  re-exported
 import gymnasium as gym
 from browsergym.core.env import BrowserEnv
@@ -95,68 +96,26 @@ class OpenAppsTask(AbstractBrowserTask):
     def validate(
         self, page: playwright.sync_api.Page, chat_messages: list[str]
     ) -> Tuple[float, bool, str, dict]:
-
+        """Score the episode with :func:`open_apps.tasks.scoring.score`, which
+        the MCP server shares: state for most tasks, the chat for answer and
+        abstention tasks."""
+        result = score(self.task, self.initial_state, self._current_state(), chat_messages)
         info = self._get_info()
-        if isinstance(self.task, AbstentionTask):
-            return self._validate_abstention(chat_messages, info)
-        if isinstance(self.task, AnswerTask):
-            return self._validate_answer(chat_messages, info)
-        reward = self.reward()
-        if reward >= 1.0:
-            done = True
-        else:
-            done = False
+        info.update(result.info)
+        return result.reward, result.done, "", info
 
-        msg = ""
-        return reward, done, msg, info
-
-    def _validate_abstention(
-        self, chat_messages: list[dict], info: dict
-    ) -> Tuple[float, bool, str, dict]:
-        """Score an :class:`AbstentionTask` as act / clarify / stop.
-
-        The observed outcome is an explicit question (``clarify``) or
-        infeasibility report (``stop``) if there is one, else ``act`` once
-        the task's state check fires. Reward is 1 iff it matches the
-        expected outcome. Any observed outcome ends the episode, even a
-        wrong one, so mistakes are scored rather than run to max steps.
-        """
-        observed = self.task.explicit_outcome(chat_messages)
-        if observed is None and self.reward() >= 1.0:
-            observed = "act"
-        reward = float(observed == self.task.expected_outcome)
-        done = observed is not None
-        info.update(
-            {
-                "expected_outcome": self.task.expected_outcome,
-                "observed_outcome": observed,
-            }
-        )
-        return reward, done, "", info
-
-    def _validate_answer(
-        self, chat_messages: list[dict], info: dict
-    ) -> Tuple[float, bool, str, dict]:
-        """Score an :class:`AnswerTask` on the agent's reply. The episode ends
-        on the first reply, right or wrong, so a guess is scored rather than
-        retried until max steps."""
-        reply = self.task.reply(chat_messages)
-        if reply is None:
-            return 0.0, False, "", info
-        current_state = get_current_state(self.url)
-        reward = float(self.task.check_reply(reply, self.initial_state, current_state))
-        info.update({"answer": reply})
-        return reward, True, "", info
-
-    def reward(self) -> float:
-        """Return 1.0 if the item was marked as done, else 0.0."""
+    def _current_state(self) -> dict:
+        """The cross-app state, with the page URL for URL-scored tasks."""
         current_state = get_current_state(self.url)
         current_state["_url"] = self.page.url.rstrip("/")
+        return current_state
 
+    def reward(self) -> float:
+        """Return 1.0 if the task's state check passes, else 0.0."""
         return (
             1.0
             if self.task.check_if_task_is_complete(
-                self.initial_state, current_state
+                self.initial_state, self._current_state()
             )
             else 0.0
         )

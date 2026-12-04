@@ -26,8 +26,9 @@ from dataclasses import dataclass
 from playwright.async_api import async_playwright
 
 from open_apps import device as device_module
-from open_apps.mcp.actions import execute
+from open_apps.mcp.actions import chat_message, execute
 from open_apps.mcp.appserver import AppServer
+from open_apps.tasks.scoring import score
 
 
 __all__ = ["Observation", "Session"]
@@ -103,7 +104,7 @@ class Observation:
 class Session:
     def __init__(
         self,
-        app_name: str,
+        app_name: str | None = None,
         *,
         port: int | None = None,
         host: str = "127.0.0.1",
@@ -115,6 +116,10 @@ class Session:
     ) -> None:
         """
         Args:
+            app_name: App the browser lands on at ``reset``. ``None`` (the
+                default) is the launcher, where BrowserGym starts every
+                episode; landing inside an app instead hands URL-scored
+                navigation tasks a head start.
             device: a ``config/device/`` option name (``phone``, ``tablet``,
                 ...). Selected as a Hydra override so the *apps* see it too --
                 a phone-sized browser showing the desktop layout would be
@@ -140,6 +145,10 @@ class Session:
         self._browser = None
         self._context = None
         self._initial_state: dict | None = None
+        # BrowserGym-shaped chat ({"role", "message"}): the goal, then the
+        # agent's send_msg_to_user / report_infeasible. Answer and abstention
+        # tasks are scored on it.
+        self._chat: list[dict] = []
         self._step_count = 0
         self._started = False
 
@@ -220,6 +229,7 @@ class Session:
         self._require_started()
         await asyncio.to_thread(self.appserver.reset)
         self._initial_state = await asyncio.to_thread(self.appserver.get_state)
+        self._chat = self._goal_chat()
         await self.page.goto(self.appserver.url_for())
         try:
             await self.page.wait_for_load_state("networkidle", timeout=_LOAD_TIMEOUT_MS)
@@ -232,6 +242,7 @@ class Session:
     async def reconfigure(
         self,
         *,
+        app: str | None = None,
         theme: str | None = None,
         layout: str | None = None,
         content: str | None = None,
@@ -244,6 +255,7 @@ class Session:
         self._require_started()
         await asyncio.to_thread(
             self.appserver.reconfigure,
+            app=app,
             theme=theme,
             layout=layout,
             content=content,
@@ -261,12 +273,19 @@ class Session:
         # Mirror BrowserGym: a failed action is recorded (not raised) so the
         # episode continues and the error surfaces in the observation.
         try:
-            desc = await execute(self.page, action)
+            message = chat_message(action)
+            if message is None:
+                desc = await execute(self.page, action)
+            else:
+                self._chat.append(message)
+                desc = action
             error = None
         except Exception as e:
+            message = None
             desc = action
             error = f"{type(e).__name__}: {e}"
-        await self._settle(url_before)
+        if message is None:
+            await self._settle(url_before)
         return await self.observe(
             action_desc=desc, with_reward=with_reward, error=error
         )
@@ -321,12 +340,12 @@ class Session:
     ) -> Observation:
         self._require_started()
         png = await self.screenshot()
-        reward = await self.get_reward() if with_reward else 0.0
+        reward, done = await self._score() if with_reward else (0.0, False)
         return Observation(
             screenshot_png=png,
             url=self.page.url,
             reward=reward,
-            done=reward >= 1.0,
+            done=done,
             step_count=self._step_count,
             action_desc=action_desc,
             error=error,
@@ -342,15 +361,34 @@ class Session:
         return self.appserver.get_state()
 
     async def get_reward(self) -> float:
+        return (await self._score())[0]
+
+    async def _score(self) -> tuple[float, bool]:
+        """``(reward, done)`` for the bound task, as BrowserGym scores it.
+
+        ``done`` is not ``reward >= 1``: an answer or an explicit
+        clarify/stop ends an answer/abstention episode even when wrong.
+        """
         if self.task is None or self._initial_state is None:
-            return 0.0
+            return 0.0, False
         cur = await asyncio.to_thread(self.appserver.get_state)
         cur["_url"] = self.page.url  # for URL-based tasks (NavigateToAppTask)
         try:
-            done = self.task.check_if_task_is_complete(self._initial_state, cur)
+            result = score(self.task, self._initial_state, cur, self._chat)
         except Exception:
-            return 0.0
-        return 1.0 if done else 0.0
+            return 0.0, False
+        return result.reward, result.done
 
     def set_task(self, task) -> None:
+        """Bind a task (or None) and start its chat with the goal."""
         self.task = task
+        self._chat = self._goal_chat()
+
+    def _goal_chat(self) -> list[dict]:
+        # Replies count only after the last user message, as in BrowserGym.
+        return [{"role": "user", "message": self.task.goal}] if self.task else []
+
+    @property
+    def chat(self) -> list[dict]:
+        """The chat so far: the goal, then the agent's messages."""
+        return list(self._chat)

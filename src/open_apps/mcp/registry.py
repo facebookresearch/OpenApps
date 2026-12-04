@@ -33,6 +33,9 @@ APP_URL_PATHS: dict[str, str] = {
     "files": "/files",
     "contacts": "/contacts",
     "passwords": "/passwords",
+    # Served only when open_apps.apps.availability says so (enabled, and a
+    # content pack with products); AppServer refuses it otherwise.
+    "onlineshop": "/onlineshop",
 }
 
 APP_CONFIG_DIRS: dict[str, str] = {
@@ -46,11 +49,17 @@ APP_CONFIG_DIRS: dict[str, str] = {
     "files": "files",
     "contacts": "contacts",
     "passwords": "passwords",
+    "onlineshop": "onlineshop",
 }
 
 
-def url_path_for(app_name: str) -> str:
-    """URL path the FastHTML server exposes for an app key."""
+def url_path_for(app_name: str | None) -> str:
+    """URL path the FastHTML server exposes for an app key.
+
+    ``None`` is the launcher (``/``), where BrowserGym starts every episode.
+    """
+    if app_name is None:
+        return "/"
     return APP_URL_PATHS.get(app_name, f"/{app_name}")
 
 
