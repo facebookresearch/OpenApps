@@ -411,6 +411,16 @@ def test_auto_hostname_points_each_model_at_the_node_serving_it():
     assert found == {("org/a", "8000"): "node-1", ("org/b", "9000"): "node-2"}
 
 
+def test_auto_hostname_skips_hosted_agents_in_a_mixed_sweep():
+    jobs = [
+        OmegaConf.create({"agent": {"hostname": "auto", "model_name": "org/a", "client_type": "vllm"}}),
+        OmegaConf.create({"agent": {"hostname": "auto", "model_name": "gpt", "client_type": "openai"}}),
+    ]
+    found = parallel_launcher.resolve_auto_hostnames(jobs, find=lambda *_: "node-1")
+    assert found == {("org/a", "8000"): "node-1"}
+    assert [j.agent.hostname for j in jobs] == ["node-1", "auto"]
+
+
 def test_find_vllm_host_picks_the_node_serving_the_model_and_says_when_none_does():
     serving = {"gpu-2": "org/a"}
     probe = lambda node, port, model, key: serving.get(node) == model  # noqa: E731
