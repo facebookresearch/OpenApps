@@ -18,12 +18,16 @@ terminal, so piped or logged output stays clean.
 
 The table ranks the models by success rate, with its 95% (Wilson) interval as a whisker, and
 shows the mean steps of passed (*Steps ✓*) and failed (*Steps ✗*) episodes, total steps, the
-episodes scored, the distinct tasks behind them and the mean tokens per episode. An *episode*
-is one run of a task in one app variation with one seed, so a sweep of 37 tasks over several
-variations scores 131 episodes of 37 tasks. Steps are split by outcome because a pooled
-mean moves with the success rate: passed episodes stop early, failed ones often run to
-`max_steps`. Column headers sort; *Success* switches between a percentage and 0–1, and *Tokens*
-shows or hides the token column (hidden when no run reported tokens). Click a model for its page:
+episodes scored, the distinct tasks behind them and the mean tokens per episode. An *episode* is
+one run of a task in one app variation with one seed, so a sweep of 37 tasks over several
+variations scores 131 episodes of 37 tasks. Steps are split by outcome because a pooled mean
+moves with the success rate: passed episodes stop early, failed ones often run to `max_steps`.
+Column headers sort; *Success* switches between a percentage and 0–1, and *Tokens* shows or
+hides the token column (hidden when no run reported tokens). Under the table, *Sweep command*
+gives the `launch_parallel_agents.py` line each sweep was launched with, as typed (a key that
+looks secret, such as `agent.api_key`, is shown as `REDACTED`), with the runs and models it
+covers; runs from before sweeps recorded it, or from `launch_agent.py`, have none. Click a model
+for its page:
 
 - **Totals**: success, mistakes (scored episodes that failed their check), steps (total, mean on
   passed and failed episodes, median) and the mean tokens (in + out) per episode.
