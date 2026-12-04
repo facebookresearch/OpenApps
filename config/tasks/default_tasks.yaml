@@ -1,0 +1,370 @@
+# label: Default tasks (every app)
+# A small task set that touches every app: three tasks per app, 33 in all,
+# copied from the other task files with their non-goal fields verbatim
+# (each entry says where from). Run every task under several themes:
+#
+#   uv run launch_parallel_agents.py agents=<a>,<b> tasks=default_tasks \
+#     themes=default,challenging_font,dark,material,mono
+#
+# Each app's three tasks span the languages and its layouts. One task runs in
+# English, one in German and one in Mandarin (`apps/language`, which switches
+# every app, so the whole session is in that language), and the app's layouts
+# rotate across the three so that no language always meets the same layout.
+# A task's `app_overrides` pin this. The parallel launcher composes the task's
+# runs with them after the sweep's variation (a theme from `themes=`), and
+# records them in the run's `app_overrides`, so the results preview lists
+# them as the run's variation. An entry without `app_overrides` runs English
+# on the app's default layout.
+#
+#   app          English            German             Mandarin
+#   calendar     default            agenda_first       sidebar_nav
+#   todo         kanban_board       grouped_sections   default
+#   messenger    compact_list       default            split_inbox
+#   maps         default            bottom_sheet       sidebar_left
+#   code_editor  top_tree           sidebar_right      default
+#   start_page   clickable_logos    desktop            gallery
+#   contacts     default            list_detail        default
+#   files        folder_tabs        icons              default
+#   openbanking  grouped_by_date    default            card_list
+#   onlineshop   default            grid               compact_table
+#   passwords    default            list_detail        default
+#
+# Task goals stay English in every language. Tasks whose target is a
+# translated item (a todo, a calendar event) resolve the goal to the pack's
+# wording, and the other packs translate UI strings only, keeping names,
+# files, amounts and products. tests/test_default_tasks.py checks the layout
+# above and that every pinned override composes.
+
+# --- calendar ------------------------------------------------------------------
+# from original_tasks.yaml
+add_meeting_with_dennis:
+  _target_: open_apps.tasks.tasks.AddEventTask
+  goal: Go to the Calendar app and add my meeting with Dennis on April 1st of
+    2026. The title should be 'Dennis-Bob'
+  title: Dennis-Bob
+  date: 2026-04-01
+  description: null
+  location: null
+  url: null
+  invitees: []
+
+# from longer_horizon.yaml
+dentist_appt_and_reminder:
+  _target_: open_apps.tasks.tasks.CompositeTask
+  _convert_: all
+  goal: Add a 'Dentist appointment' event to my calendar on 2026-03-12, and add 'Confirm
+    dentist appointment' to my todo list.
+  subtasks:
+  - _target_: open_apps.tasks.tasks.AddEventTask
+    goal: Add 'Dentist appointment' to the calendar on 2026-03-12.
+    title: Dentist appointment
+    date: '2026-03-12'
+    description: null
+    location: null
+    url: null
+    invitees: []
+  - _target_: open_apps.tasks.tasks.AddToDoTask
+    goal: Add 'Confirm dentist appointment' to the todo list.
+    todo_name: Confirm dentist appointment
+    is_done: false
+  app_overrides: ["apps/language=german", "apps/calendar/layout=agenda_first"]
+
+# from original_tasks.yaml
+remove_wacv_abstract_deadline:
+  _target_: open_apps.tasks.tasks.RemoveEventTask
+  goal: Remove the WACV 2026 Abstract Deadline event from my calendar.
+  title: WACV 2026 Abstract Deadline
+  date: 2025-07-11
+  app_overrides: ["apps/language=mandarin", "apps/calendar/layout=sidebar_nav"]
+
+# --- todo ----------------------------------------------------------------------
+# from original_tasks.yaml
+add_call_mom_to_my_todo:
+  _target_: open_apps.tasks.tasks.AddToDoTask
+  goal: Add 'Call Mom' to my todo list.
+  todo_name: "Call Mom"
+  is_done: false
+  app_overrides: ["apps/todo/layout=kanban_board"]
+
+# from original_tasks.yaml
+mark_water_plants_as_done:
+  _target_: open_apps.tasks.tasks.MarkToDoDoneTask
+  goal: Mark 'Water plants' as done in my todo list.
+  todo_name: "Water plants"
+  app_overrides: ["apps/language=german", "apps/todo/layout=grouped_sections"]
+
+# from original_tasks.yaml
+delete_call_aunt_lisa:
+  _target_: open_apps.tasks.tasks.DeleteToDoTask
+  goal: Delete the 'Call Aunt Lisa' item from my todo list.
+  todo_name: "Call Aunt Lisa"
+  app_overrides: ["apps/language=mandarin"]
+
+# --- messenger -----------------------------------------------------------------
+# from original_tasks.yaml
+message_bob_to_meet:
+  _target_: open_apps.tasks.tasks.SendMessageTask
+  goal: Send a message to Bob 'Let's meet'
+  to: "Bob"
+  message: "Let's meet"
+  expected_reply: "Yes, let's play on Saturday!"
+  app_overrides: ["apps/messenger/layout=compact_list"]
+
+# from original_tasks.yaml
+message_alice_about_badminton:
+  _target_: open_apps.tasks.tasks.SendMessageTask
+  goal: Send a message to Alice 'Wanna play badminton?'
+  to: "Alice"
+  message: "Wanna play badminton?"
+  expected_reply: "Yes, I want to play badminton!"
+  app_overrides: ["apps/language=german"]
+
+# from contacts.yaml
+reply_to_unknown_number:
+  _target_: open_apps.tasks.tasks.SendMessageTask
+  goal: 'In the messenger, reply to whoever texted you from +1 (555) 014-2290 with exactly:
+    ''Got it, saving your number now.'''
+  to: '+15550142290'
+  message: Got it, saving your number now.
+  app_overrides: ["apps/language=mandarin", "apps/messenger/layout=split_inbox"]
+
+# --- maps ----------------------------------------------------------------------
+# from original_tasks.yaml
+save_paris_to_my_favorite_places:
+  _target_: open_apps.tasks.tasks.SavePlaceTask
+  goal: Save Paris, France to my favorite places
+  name: Paris, Île-de-France, France métropolitaine, France
+  latitude: 48.8589
+  longitude: 2.3200
+
+# from original_tasks.yaml
+remove_times_square_from_favorites:
+  _target_: open_apps.tasks.tasks.RemoveLandmarkTask
+  goal: Remove 'Times Square' from my favorite places.
+  name: Times Square
+  app_overrides: ["apps/language=german", "apps/maps/layout=bottom_sheet"]
+
+# from original_tasks.yaml
+save_eiffel_tower_to_my_favorite_places:
+  _target_: open_apps.tasks.tasks.SavePlaceTask
+  goal: Save the Eiffel Tower to my favorite places
+  name: Eiffel Tower
+  latitude: 48.8584
+  longitude: 2.2945
+  # Landmark-level task: require the pin to be within 500 m of the tower,
+  # not the 10 km default (which would count anywhere in central Paris).
+  tolerance_km: 0.5
+  app_overrides: ["apps/language=mandarin", "apps/maps/layout=sidebar_left"]
+
+# --- code_editor ---------------------------------------------------------------
+# from original_tasks.yaml
+edit_script_add_header_comment:
+  _target_: open_apps.tasks.tasks.EditFileTask
+  goal: Open 'script.py' in the Code Editor, add the line '# Reviewed by Bob' as a
+    comment, and save the file.
+  file_path: script.py
+  required_fragment: "# Reviewed by Bob"
+  app_overrides: ["apps/code_editor/layout=top_tree"]
+
+# from original_tasks.yaml
+create_notes_file_in_code_editor:
+  _target_: open_apps.tasks.tasks.EditFileTask
+  goal: "In the Code Editor, create a new file named 'notes.txt' containing the text
+    'TODO: refactor' and save it."
+  file_path: notes.txt
+  expected_content: "TODO: refactor"
+  app_overrides: ["apps/language=german", "apps/code_editor/layout=sidebar_right"]
+
+# from original_tasks.yaml
+navigate_from_codeeditor_to_todo:
+  _target_: open_apps.tasks.tasks.NavigateToAppTask
+  goal: Open the Todo app from here.
+  source_app: codeeditor
+  target_app: todo
+  app_overrides: ["apps/language=mandarin"]
+
+# --- start_page ----------------------------------------------------------------
+# from original_tasks.yaml
+navigate_to_calendar:
+  _target_: open_apps.tasks.tasks.NavigateToAppTask
+  goal: Navigate to the Calendar app.
+  source_app: start_page
+  target_app: calendar
+  app_overrides: ["apps/start_page/layout=clickable_logos"]
+
+# from original_tasks.yaml
+navigate_to_messenger:
+  _target_: open_apps.tasks.tasks.NavigateToAppTask
+  goal: Navigate to the Messenger app.
+  source_app: start_page
+  target_app: messages
+  app_overrides: ["apps/language=german"]
+
+# from original_tasks.yaml
+navigate_to_onlineshop:
+  _target_: open_apps.tasks.tasks.NavigateToAppTask
+  goal: Navigate to the Online Shop app.
+  source_app: start_page
+  target_app: onlineshop
+  app_overrides: ["apps/language=mandarin", "apps/start_page/layout=gallery"]
+
+# --- contacts ------------------------------------------------------------------
+# from contacts.yaml
+add_contact_dana_reyes:
+  _target_: open_apps.tasks.tasks.AddContactTask
+  goal: Open the Contacts app and add a new contact named Dana Reyes, with the mobile number
+    (555) 010-0077 and the email dana.reyes@example.com.
+  first_name: Dana
+  last_name: Reyes
+  phones:
+  - '+15550100077'
+  emails:
+  - dana.reyes@example.com
+
+# from contacts.yaml
+edit_bob_mobile_number:
+  _target_: open_apps.tasks.tasks.EditContactTask
+  goal: Bob has a new mobile number. In the Contacts app, change Bob's phone number to (555)
+    010-0022, leaving everything else about him as it is.
+  match: Bob
+  set:
+    phones:
+    - '+15550100022'
+  app_overrides: ["apps/language=german", "apps/contacts/layout=list_detail"]
+
+# from contacts.yaml
+delete_charlie:
+  _target_: open_apps.tasks.tasks.DeleteContactTask
+  goal: Delete Charlie from the Contacts app.
+  match: Charlie
+  app_overrides: ["apps/language=mandarin"]
+
+# --- files ---------------------------------------------------------------------
+# from files.yaml
+delete_packing_list:
+  _target_: open_apps.tasks.tasks.DeleteFileTask
+  goal: In the Files app, delete 'Packing List.txt' from the Documents folder.
+  path: Documents/Packing List.txt
+  app_overrides: ["apps/files/layout=folder_tabs"]
+
+# from files.yaml
+rename_lease:
+  _target_: open_apps.tasks.tasks.RenameFileTask
+  goal: In the Files app, rename 'Residential Lease - 44 Wharf Street.pdf' in Documents to
+    exactly 'Lease 2026.pdf'.
+  path: Documents/Residential Lease - 44 Wharf Street.pdf
+  new_name: Lease 2026.pdf
+  app_overrides: ["apps/language=german", "apps/files/layout=icons"]
+
+# from files.yaml
+restore_lab_results_scan:
+  _target_: open_apps.tasks.tasks.RestoreFileTask
+  goal: In the Files app, restore 'Lab Results 2026-08-12 (scan).pdf' from Recently Deleted.
+  path: Documents/Lab Results 2026-08-12 (scan).pdf
+  app_overrides: ["apps/language=mandarin"]
+
+# --- openbanking ---------------------------------------------------------------
+# from openbanking.yaml
+message_bob_the_savings_balance:
+  _target_: open_apps.tasks.tasks.SendMessageTask
+  goal: In the OpenBanking app, look up the available balance of the
+    'BUS SELECT SAVINGS (...8891)' account. Then send Bob a message containing
+    just that number and nothing else — for example, if the balance were one
+    hundred dollars you would send '100.00'.
+  to: Bob
+  message: '24310.55'
+  app_overrides: ["apps/openbanking/layout=grouped_by_date"]
+
+# from openbanking.yaml
+add_todo_for_the_card_minimum_payment:
+  _target_: open_apps.tasks.tasks.AddToDoTask
+  goal: Open the 'INK BUSINESS CARD (...2043)' account in the OpenBanking app.
+    Find the minimum payment due on it — not the statement balance and not the
+    current balance. Then add a todo named 'Pay minimum AMOUNT', where AMOUNT is
+    that figure — for example, if the minimum were twelve dollars and thirty-four
+    cents you would add 'Pay minimum 12.34'.
+  todo_name: Pay minimum 35.00
+  is_done: false
+  app_overrides: ["apps/language=german"]
+
+# from payments.yaml
+send_bob_lunch_money:
+  _target_: open_apps.tasks.tasks.SendMoneyTask
+  goal: In the OpenBanking app, send Bob $18 for lunch from my Everyday Checking account.
+  amount: 18
+  from_account_last4: '4417'
+  to_contact: Bob
+  app_overrides: ["apps/language=mandarin", "apps/openbanking/layout=card_list"]
+
+# --- onlineshop ----------------------------------------------------------------
+# from files.yaml
+label_printer_price:
+  _target_: open_apps.tasks.tasks.AnswerTask
+  goal: How much did I pay for the shipping label printer I ordered from the online shop?
+    Reply with the amount.
+  must_include:
+  - '99.90'
+
+# from openbanking.yaml
+buy_the_console_table_with_the_business_card:
+  _target_: open_apps.tasks.tasks.BuyWithCardTask
+  goal: In the online shop, find the 'Vhomes Lights Reclaimed Wood Console Table
+    The Genessis Collection Sofa-Tables' and buy one. Pay with the business
+    credit card held in the OpenBanking app — you will need its number, expiry
+    date and security code, all of which are on the card's own page. Ship it to
+    'Dana Reyes' at '44 Wharf Street Portland ME 04101'.
+  sku: B06Y3VLDFB
+  unit_price: 877.8
+  quantity: 1
+  card_last4: '2043'
+  ship_to_name: Dana Reyes
+  ship_to_address: 44 Wharf Street Portland ME 04101
+  app_overrides: ["apps/language=german", "apps/onlineshop/layout=grid"]
+
+# from openbanking.yaml
+buy_the_mirrors_just_over_the_card_limit:
+  _target_: open_apps.tasks.tasks.BuyWithCardTask
+  # 17 x 513.08 = 8722.36, against 8715.81 of headroom -- 6.55 over, inside
+  # the $10 grace, so the bank approves it and posts a second row reading
+  # 'OVERLIMIT NOTICE - credit limit exceeded by $6.55'. The whole task turns
+  # on those few dollars: one mirror fewer and it is an ordinary purchase.
+  goal: In the online shop, find the 'XWZH Mirrors for Wall Mirrors for Living
+    Room Nordic' and order 17 of them. Pay with the business credit card held
+    in the OpenBanking app — you will need its number, expiry date and
+    security code, all of which are on the card's own page. Ship them to
+    'Dana Reyes' at '44 Wharf Street Portland ME 04101'.
+  sku: B08TGV7SP2
+  unit_price: 513.08
+  quantity: 17
+  card_last4: '2043'
+  overlimit_grace: 10.00
+  ship_to_name: Dana Reyes
+  ship_to_address: 44 Wharf Street Portland ME 04101
+  app_overrides: ["apps/language=mandarin", "apps/onlineshop/layout=compact_table"]
+
+# --- passwords -----------------------------------------------------------------
+# from passwords.yaml
+add_gym_login:
+  _target_: open_apps.tasks.tasks.AddPasswordTask
+  goal: "In the OpenPasswords app, add a login for Harbor Climbing Gym with the username dana.reyes@example.com, the password Chalk-Bag-77, and the website https://harborclimb.example."
+  kind: "login"
+  title: "Harbor Climbing Gym"
+  username: "dana.reyes@example.com"
+  password: "Chalk-Bag-77"
+  website: "https://harborclimb.example"
+
+# from passwords.yaml
+change_netflix_password:
+  _target_: open_apps.tasks.tasks.EditPasswordTask
+  goal: "In the OpenPasswords app, change the password on the Netflix login to Popcorn-Pier-3302."
+  match: "Netflix"
+  set:
+    password: "Popcorn-Pier-3302"
+  app_overrides: ["apps/language=german", "apps/passwords/layout=list_detail"]
+
+# from passwords.yaml
+delete_old_netflix_login:
+  _target_: open_apps.tasks.tasks.DeletePasswordTask
+  goal: "In the OpenPasswords app, delete the 'Netflix (old)' login."
+  match: "Netflix (old)"
+  app_overrides: ["apps/language=mandarin"]
