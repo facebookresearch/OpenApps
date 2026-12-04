@@ -76,6 +76,9 @@ class Setup:
     action_parser: Optional[str] = None
     hostname: Optional[str] = None
     seed: Optional[str] = None
+    #: Only when it differs from ``seed``: it follows ``seed`` now
+    #: (config/browsergym_env_args), so older runs (a pinned 42) are the
+    #: ones that carry it.
     task_seed: Optional[str] = None
     max_steps: Optional[str] = None
     device: Optional[str] = None
@@ -150,7 +153,11 @@ def setup_from_config(config: dict, config_path: Optional[Path] = None) -> Setup
         action_parser=_text(agent.get("action_parser")),
         hostname=_text(agent.get("hostname")),
         seed=_text(config.get("seed")),
-        task_seed=_text(env.get("task_seed")),
+        task_seed=(
+            None
+            if _text(env.get("task_seed")) == _text(config.get("seed"))
+            else _text(env.get("task_seed"))
+        ),
         max_steps=_text(env.get("max_steps")),
         device=_text(device.get("name")),
         viewport=tuple(viewport) if isinstance(viewport, list) else None,
