@@ -50,6 +50,7 @@ from typing import Any, Iterable, Optional, Sequence
 
 import yaml
 
+from open_apps.results_preview.progress import Status
 from open_apps.results_preview.reproduce import COMMIT_KEYS, Setup, setup_from_config
 
 SUMMARY = "summary_info.json"
@@ -84,7 +85,7 @@ class Run:
     agent: str
     task: str
     variation: str  # "default", or the job's app overrides joined by ", "
-    seed: str  # "<seed>/<task_seed>"
+    seed: str  # the run's one seed (browsergym_env_args.task_seed follows it)
     success: bool
     errored: bool
     n_steps: Optional[int]
@@ -280,8 +281,6 @@ def read_run(
         reward = 0.0
     error = summary.get("err_msg") or summary.get("stack_trace")
     steps = summary.get("n_steps")
-    env = config.get("browsergym_env_args") or {}
-    task_seed = env.get("task_seed") if isinstance(env, dict) else None
     task = config.get("_task") or {}
     goal = task.get("goal")
     device, viewport = _device(config)
@@ -297,7 +296,7 @@ def read_run(
         agent=agent_name(config),
         task=str(config.get("task_name") or "unknown"),
         variation=variation_label(config.get("app_overrides")),
-        seed=f"{config.get('seed')}/{task_seed}",
+        seed=str(config.get("seed")),
         success=reward >= 1.0,
         errored=bool(error),
         n_steps=int(steps) if isinstance(steps, (int, float)) else None,
@@ -337,16 +336,12 @@ def _config_for(exp_dir: Path, root: Path) -> Optional[Path]:
     return None
 
 
-def find_runs(
-    paths: Sequence[str | Path],
-    agents: Sequence[str] = (),
-    tasks: Sequence[str] = (),
-) -> Found:
-    """Every run below ``paths``, however nested, filtered by agent and task
-    name (shell globs; an agent matches by display name or agent config name)."""
-    found = Found()
-    configs: dict[Path, Any] = {}  # path -> parsed dict, or the exception
-    setups: dict[Path, Setup] = {}
+def _experiment_dirs(
+    paths: Sequence[str | Path], found: Found, status: Status
+) -> list[tuple[Path, Path]]:
+    """Every (experiment dir, the root it was found under) below ``paths``:
+    the walk alone, so the reading after it has a total."""
+    dirs: list[tuple[Path, Path]] = []
     seen: set[Path] = set()
     for root in map(Path, paths):
         if root.is_file():
@@ -354,6 +349,7 @@ def find_runs(
         if not root.is_dir():
             found.skipped.append((str(root), "no such directory"))
             continue
+        status.step("Scanning", str(root))
         root = root.resolve()
         for directory, subdirs, files in os.walk(root):
             here = Path(directory)
@@ -361,42 +357,64 @@ def find_runs(
                 subdirs[:] = sorted(d for d in subdirs if d not in _PRUNE)
                 if "exp_args.pkl" in files:  # BrowserGym started, never finished
                     found.unfinished.append(str(here))
+                status.advance(dirs=1)
                 continue
             subdirs[:] = []  # an experiment dir; nothing below it is a run
+            status.advance(dirs=1)
             if here in seen:
                 continue
             seen.add(here)
-            config_path = _config_for(here, root)
-            if config_path is None:
-                found.skipped.append((str(here), f"no {CONFIG} beside it"))
-                continue
-            if config_path not in configs:
-                try:
-                    configs[config_path] = read_config(config_path)
-                except Exception as exc:  # noqa: BLE001 -- skip, don't sink the page
-                    configs[config_path] = exc
-                else:
-                    try:  # only the details page's description: never skip for it
-                        setups[config_path] = setup_from_config(
-                            configs[config_path], config_path
-                        )
-                    except Exception:  # noqa: BLE001
-                        pass
-            config = configs[config_path]
-            if isinstance(config, Exception):
-                found.skipped.append((str(config_path), f"unreadable: {config}"))
-                continue
+            dirs.append((here, root))
+            status.advance(runs=1)
+    return dirs
+
+
+def find_runs(
+    paths: Sequence[str | Path],
+    agents: Sequence[str] = (),
+    tasks: Sequence[str] = (),
+    status: Optional[Status] = None,
+) -> Found:
+    """Every run below ``paths``, however nested, filtered by agent and task
+    name (shell globs; an agent matches by display name or agent config name).
+    ``status`` shows the scan, then the reading of each run against the total."""
+    status = status or Status(enabled=False)
+    found = Found()
+    configs: dict[Path, Any] = {}  # path -> parsed dict, or the exception
+    setups: dict[Path, Setup] = {}
+    dirs = _experiment_dirs(paths, found, status)
+    status.step("Reading runs", total=len(dirs))
+    for here, root in dirs:
+        status.advance()
+        config_path = _config_for(here, root)
+        if config_path is None:
+            found.skipped.append((str(here), f"no {CONFIG} beside it"))
+            continue
+        if config_path not in configs:
             try:
-                run = read_run(here, config, root, setups.get(config_path))
-            except Exception as exc:  # noqa: BLE001
-                found.skipped.append((str(here / SUMMARY), f"unreadable: {exc}"))
-                continue
-            names = (run.agent, config.get("agent_config_name"))
-            if agents and not any(_matches(n, agents) for n in names if n):
-                continue
-            if not _matches(run.task, tasks):
-                continue
-            found.runs.append(run)
+                configs[config_path] = read_config(config_path)
+            except Exception as exc:  # noqa: BLE001 -- skip, don't sink the page
+                configs[config_path] = exc
+            else:
+                try:  # only the details page's description: never skip for it
+                    setups[config_path] = setup_from_config(configs[config_path], config_path)
+                except Exception:  # noqa: BLE001
+                    pass
+        config = configs[config_path]
+        if isinstance(config, Exception):
+            found.skipped.append((str(config_path), f"unreadable: {config}"))
+            continue
+        try:
+            run = read_run(here, config, root, setups.get(config_path))
+        except Exception as exc:  # noqa: BLE001
+            found.skipped.append((str(here / SUMMARY), f"unreadable: {exc}"))
+            continue
+        names = (run.agent, config.get("agent_config_name"))
+        if agents and not any(_matches(n, agents) for n in names if n):
+            continue
+        if not _matches(run.task, tasks):
+            continue
+        found.runs.append(run)
     return found
 
 
@@ -574,9 +592,10 @@ def collect(
     agents: Sequence[str] = (),
     tasks: Sequence[str] = (),
     now: Optional[dt.datetime] = None,
+    status: Optional[Status] = None,
 ) -> Results:
     """Find, resolve and rank every run under ``paths``."""
-    found = find_runs(paths, agents, tasks)
+    found = find_runs(paths, agents, tasks, status)
     runs, duplicates = resolve(found.runs)
     rows = leaderboard(runs)
     found_per_agent = defaultdict(int)

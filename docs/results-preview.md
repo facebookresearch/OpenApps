@@ -11,9 +11,16 @@ uv run -m open_apps.results_preview sweep sweep-rerun     # several directories 
 uv run -m open_apps.results_preview log_outputs --agent 'Qwen*' --task 'todo_*'
 ```
 
+While it works, a status line on stderr shows the step it is on: the scan, with the directories
+and runs found so far, then a bar over reading the runs, with the time taken and an estimate of
+what is left (then building the page, or rendering the PDF for `--out *.pdf`). It only draws in a
+terminal, so piped or logged output stays clean.
+
 The table ranks the models by success rate, with its 95% (Wilson) interval as a whisker, and
 shows the mean steps of passed (*Steps ✓*) and failed (*Steps ✗*) episodes, total steps, the
-episodes scored and the mean tokens per episode. Steps are split by outcome because a pooled
+episodes scored, the distinct tasks behind them and the mean tokens per episode. An *episode*
+is one run of a task in one app variation with one seed, so a sweep of 37 tasks over several
+variations scores 131 episodes of 37 tasks. Steps are split by outcome because a pooled
 mean moves with the success rate: passed episodes stop early, failed ones often run to
 `max_steps`. Column headers sort; *Success* switches between a percentage and 0–1, and *Tokens*
 shows or hides the token column (hidden when no run reported tokens). Click a model for its page:
@@ -111,7 +118,7 @@ one that did not error; otherwise the later run wins. So you can point it at a s
 with its re-run of the crashed jobs.
 
 It is a quick look, not a benchmark. Nothing checks that the models ran the same tasks, so
-compare the *Tasks* column as well as the rate.
+compare the *Episodes* and *Tasks* columns as well as the rate.
 
 ## Copying runs from a cluster
 

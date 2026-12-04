@@ -124,7 +124,8 @@ def _slice(value: str, runs: Sequence[Run], **extra: Any) -> dict:
     successes = sum(r.success for r in counted)
     return {
         "value": value,
-        "tasks": len(counted),
+        "episodes": len(counted),
+        "tasks": len({r.task for r in counted}),
         "success_rate": successes / len(counted) if counted else None,
         "mistakes": len(counted) - successes,
         "errored": len(runs) - len(counted),
@@ -172,8 +173,10 @@ def totals(row: ModelRow) -> dict:
     counted = _counted(row.runs)
     steps = [r.n_steps for r in counted if r.n_steps is not None]
     return {
-        "tasks": len(counted),
-        "distinct_tasks": row.tasks,
+        # Episodes are scored runs (a task once per variation and seed);
+        # tasks are the distinct tasks among them.
+        "episodes": len(counted),
+        "tasks": row.tasks,
         "apps": len({app_of(r) for r in counted} - {"other"}) or None,
         "scored": len(counted),
         "successes": row.successes,
@@ -317,5 +320,12 @@ def document(results: Results) -> dict:
         "paths": results.paths,
         "unfinished": len(results.unfinished),
         "skipped": len(results.skipped),
-        "suites": {name: {"suite": name, "rows": [model_row(r) for r in results.rows]}},
+        "suites": {
+            name: {
+                "suite": name,
+                "episodes": results.n_episodes,
+                "tasks": len({r.task for r in results.runs if not r.errored}),
+                "rows": [model_row(r) for r in results.rows],
+            }
+        },
     }

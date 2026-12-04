@@ -7,6 +7,7 @@ the saved ``config.yaml`` and, inside it, BrowserGym's experiment dir with
 
 from __future__ import annotations
 
+import io
 import json
 import subprocess
 import sys
@@ -17,7 +18,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from open_apps.results_preview import cli, document as D, page as P, reproduce, runs as R
+from open_apps.results_preview import cli, document as D, page as P, progress, reproduce, runs as R
 from open_apps.results_preview.halftone import TILE, tile
 
 
@@ -180,9 +181,9 @@ def test_reruns_count_once(tmp_path):
     assert results.duplicates == 3 and row.replaced == 3
     assert (row.episodes, row.successes, row.errored) == (5, 4, 0)
     picked = {(r.task, r.variation, r.seed): r for r in results.runs}
-    assert picked[("t", "default", "233/42")].success is False
-    assert picked[("u", "default", "233/42")].success is True
-    assert picked[("v", "default", "233/42")].errored is False
+    assert picked[("t", "default", "233")].success is False
+    assert picked[("u", "default", "233")].success is True
+    assert picked[("v", "default", "233")].errored is False
 
 
 def test_filters_by_agent_and_task_globs(logs):
@@ -249,7 +250,7 @@ def test_out_writes_one_self_contained_html_file(logs, tmp_path, capsys):
     rows = {r["agent"]: r for r in rows_of(page_doc(html))}
     assert set(rows) == {"Model-A", "Model-B"}
     a = rows["Model-A"]
-    assert a["rank"] == 1 and a["details"]["totals"]["tasks"] == 3
+    assert a["rank"] == 1 and a["details"]["totals"]["episodes"] == 3
     assert "todo_toggle" in {e["task"] for e in a["details"]["episodes"]}
     errors = [e["error"] for r in rows.values() for e in r["details"]["episodes"] if e["error"]]
     assert any("webapp did not start" in m for m in errors)  # the errored run's message
@@ -626,9 +627,14 @@ def test_each_model_has_a_page_with_totals_breakdowns_and_episodes(tmp_path):
     (row,) = rows_of(D.document(R.collect([tmp_path])))
     assert row["id"] == "Model-A" and row["logs"] == [str(tmp_path.resolve())]
     t = row["details"]["totals"]
-    assert t["tasks"] == 4 and t["distinct_tasks"] == 2 and t["tokens"] is None
-    themes = {b["value"]: b["tasks"] for b in row["details"]["breakdowns"]["theme"]}
-    assert themes == {"default": 2, "dark": 2}
+    # 2 tasks × 2 variations: 4 episodes of 2 tasks, never "4 tasks".
+    assert (t["episodes"], t["tasks"]) == (4, 2) and t["tokens"] is None
+    themes = {b["value"]: (b["episodes"], b["tasks"]) for b in row["details"]["breakdowns"]["theme"]}
+    assert themes == {"default": (2, 2), "dark": (2, 2)}
+    (tab,) = D.document(R.collect([tmp_path]))["suites"].values()
+    assert (tab["episodes"], tab["tasks"]) == (4, 2)
+    js = (P.ASSETS / "leaderboard.js").read_text()
+    assert 'label: "Episodes"' in js and 'label: "Tasks"' in js and "tasks${ci}" not in js
     episodes = row["details"]["episodes"]
     assert len(episodes) == 4 and {e["theme"] for e in episodes} == {"default", "dark"}
     assert all(e["termination"] in ("success", "max_steps", "stopped") for e in episodes)
@@ -660,3 +666,54 @@ def test_apps_layouts_and_endings_come_from_the_run():
                    task_class="open_apps.tasks.tasks.AddToDoTask")  # fmt: skip
     assert D.content_of(german) == "german, pop-ups adversarial"
     assert D.content_of(run) == "default"
+
+
+class _Tty(io.StringIO):
+    def isatty(self) -> bool:
+        return True
+
+
+def test_the_status_line_draws_only_on_a_terminal(logs, monkeypatch):
+    monkeypatch.setenv("TERM", "xterm")
+    piped = io.StringIO()
+    with progress.Status(piped) as status:
+        R.collect([logs], status=status)
+    assert not status.enabled and piped.getvalue() == ""
+    tty = _Tty()
+    with progress.Status(tty) as status:
+        R.collect([logs], status=status)
+    frames = tty.getvalue()
+    assert status.enabled and "Reading runs [" in frames and "/5 (" in frames
+    assert frames.endswith("\r\x1b[K")  # the line is cleared before the summary prints
+
+
+def test_the_status_line_shows_counts_a_bar_and_what_is_left(monkeypatch):
+    status = progress.Status(io.StringIO(), enabled=False)
+    status.step("Scanning", "logs")
+    status.advance(dirs=3)
+    status.advance(dirs=2, runs=1)
+    assert status.line().startswith("⠋ Scanning logs · 5 dirs · 1 runs · ")
+    status.step("Reading runs", total=4)
+    status.advance()
+    monkeypatch.setattr(progress.time, "monotonic", lambda: status._step_started + 2)
+    assert status.line() == "Reading runs [██████░░░░░░░░░░░░░░░░░░] 1/4 (25%) · 2.0s, ~6.0s left"
+    assert [progress._seconds(s) for s in (4.25, 75, 7300)] == ["4.2s", "1m15s", "2h01m"]
+
+
+def test_one_seed_task_seed_only_shows_where_an_older_run_pinned_it(tmp_path):
+    old = make_run(tmp_path / "old", task="a", reward=0.0, started="2025-01-01_10-00-00")
+    # A newer run of the same cell, written with task_seed following seed.
+    new = make_run(tmp_path / "new", task="a", reward=1.0, started="2025-01-02_10-00-00",
+                   extra={"browsergym_env_args": {"task_seed": 233, "max_steps": 30}})  # fmt: skip
+    results = R.collect([tmp_path])
+    # One seed per run: the old 233/42 and the new 233/233 are the same cell,
+    # so the newer run replaces the older one.
+    assert [r.exp_dir for r in results.runs] == [str(new)] and results.duplicates == 1
+    assert results.runs[0].seed == "233"
+    (cmd,) = reproduce.commands(results.runs).commands
+    assert "task_seed" not in cmd.text and "seed=233" in cmd.text
+    sections = dict(reproduce.configuration(results.runs))
+    assert "task seed" not in dict(sections["Sweep"])
+    old_runs = [R.read_run(old, R.read_config(old.parent / "config.yaml"), tmp_path)]
+    old_setup = reproduce.setup_from_config(R.read_config(old.parent / "config.yaml"), old.parent / "config.yaml")
+    assert old_setup.task_seed == "42" and old_runs[0].seed == "233"
