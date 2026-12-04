@@ -1,0 +1,24 @@
+# @package serve
+# `launch_parallel_agents.py serve=vllm`: start a vLLM server for the sweep's
+# self-hosted agent on this machine, point every job at it, and stop it when
+# the sweep ends (src/open_apps/serve.py). Local sweeps only (mode=local): on a
+# GPU node, one `sbatch` of one command serves the model and runs the sweep.
+#
+#   uv run launch_parallel_agents.py serve=vllm shards=8 agent=UI-TARS-1.5-7B \
+#     'parallel_tasks.task_names=all'
+#
+# Every value can be overridden on the command line (serve.port=8001 ...).
+name: vllm
+# The vllm binary, split like a shell command; null: $VLLM_VENV/bin/vllm
+# (default ~/venvs/vllm), else vllm on PATH. A container wrapper works too,
+# e.g. "srun --container-image=<image.sqsh> vllm".
+command: null
+# null: a free port on 127.0.0.1.
+port: null
+# null: every visible GPU (CUDA_VISIBLE_DEVICES, else nvidia-smi).
+tensor_parallel_size: null
+# Passed after the generated flags, e.g. [--trust-remote-code, --max-model-len, "32768"].
+extra_args: [--trust-remote-code]
+# Seconds to wait for the model to load (the first run downloads the weights).
+startup_timeout: 5400
+poll_interval: 5

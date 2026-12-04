@@ -1,9 +1,21 @@
-"""Shared entry points for task and agent sweeps, locally or on SLURM."""
+"""Shared entry points for task and agent sweeps, locally or on SLURM.
 
+A local sweep runs its jobs one after another in this process, or ``shards``
+at a time in worker processes (:func:`run_sharded`); ``serve=vllm`` starts the
+agent's model server beside it for the length of the sweep
+(:mod:`open_apps.serve`).
+"""
+
+from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
+from contextlib import contextmanager
 import json
+import multiprocessing
+import os
 from pathlib import Path
+import sys
 import tempfile
-from typing import Sequence
+import traceback
+from typing import Callable, Iterator, Optional, Sequence
 import warnings
 
 import hydra
@@ -13,6 +25,7 @@ from hydra.core.override_parser.overrides_parser import OverridesParser
 from omegaconf import DictConfig, OmegaConf, open_dict
 
 from open_apps.launcher import AgentLauncher, freeze_recording_dir
+from open_apps.results_preview.progress import Status
 
 
 def normalize_cli_args(arguments: Sequence[str]) -> list[str]:
@@ -129,11 +142,132 @@ def run_locally(
     parallel_configs: list[DictConfig],
     num_jobs: int,
     launcher_class: type[AgentLauncher] = AgentLauncher,
+    check: Optional[Callable[[], None]] = None,
 ) -> None:
     for job_config in parallel_configs:
+        if check is not None:
+            check()
         print(f"\n=== Running local job {job_config.job_id + 1}/{num_jobs} ===")
         run_task(job_config, launcher_class)
     print(f"\nFinished {num_jobs} local jobs.")
+
+
+def job_log(job_config: DictConfig) -> Path:
+    return Path(job_config.logs_dir) / "job.log"
+
+
+def run_logged(
+    job_config: DictConfig, launcher_class: type[AgentLauncher] = AgentLauncher
+) -> Optional[str]:
+    """Run one job in a shard worker, everything it prints (the web app's
+    output too) in its ``job.log``. Returns its error, or None: one failed
+    episode must not stop the others."""
+    log = job_log(job_config)
+    log.parent.mkdir(parents=True, exist_ok=True)
+    sys.stdout.flush()
+    sys.stderr.flush()
+    saved = os.dup(1), os.dup(2)
+    streams = sys.stdout, sys.stderr
+    try:
+        with open(log, "a", buffering=1) as out:
+            # The file descriptors for the web app and anything else started
+            # here; sys.stdout/err for Python's own prints.
+            os.dup2(out.fileno(), 1)
+            os.dup2(out.fileno(), 2)
+            sys.stdout = sys.stderr = out
+            try:
+                run_task(job_config, launcher_class)
+                return None
+            except Exception as exc:  # noqa: BLE001 -- reported, the sweep goes on
+                traceback.print_exc()
+                return f"{type(exc).__name__}: {exc}".splitlines()[0][:300]
+            finally:
+                out.flush()
+    finally:
+        sys.stdout, sys.stderr = streams
+        os.dup2(saved[0], 1)
+        os.dup2(saved[1], 2)
+        os.close(saved[0])
+        os.close(saved[1])
+
+
+def _label(job_config: DictConfig) -> str:
+    return f"job {job_config.job_id} ({job_config.task_name})"
+
+
+def run_sharded(
+    parallel_configs: list[DictConfig],
+    shards: int,
+    launcher_class: type[AgentLauncher] = AgentLauncher,
+    check: Optional[Callable[[], None]] = None,
+    start_method: str = "spawn",
+) -> list[tuple[DictConfig, str]]:
+    """Run the jobs ``shards`` at a time, each in a worker process with its
+    own web app (ports are offset by job id), and return the ones that failed
+    with their errors. A status line counts the episodes done on a terminal; a
+    log (sbatch) gets a line per finished job. ``check`` runs every few
+    seconds and stops the sweep by raising (the model server died)."""
+    failures: list[tuple[DictConfig, str]] = []
+    total = len(parallel_configs)
+    pool = ProcessPoolExecutor(
+        max_workers=min(shards, total) or 1,
+        mp_context=multiprocessing.get_context(start_method),
+    )
+    print(f"Running {total} jobs, {shards} at a time; each job's output is in its job.log")
+    sys.stdout.flush()
+    try:
+        with Status() as status:
+            status.step("Episodes", total=total)
+            pending = {
+                pool.submit(run_logged, job, launcher_class): job for job in parallel_configs
+            }
+            done_count = 0
+            while pending:
+                done, _ = wait(pending, timeout=5, return_when=FIRST_COMPLETED)
+                for future in done:
+                    job = pending.pop(future)
+                    done_count += 1
+                    try:
+                        error = future.result()
+                    except Exception as exc:  # noqa: BLE001 -- the worker itself died
+                        error = f"worker died: {type(exc).__name__}: {exc}"
+                    status.advance(failed=1 if error else 0)
+                    if error:
+                        failures.append((job, error))
+                        status.note(f"{_label(job)} failed: {error}\n  log: {job_log(job)}")
+                    elif not status.enabled:
+                        status.note(f"[{done_count}/{total}] {_label(job)} done")
+                if check is not None:
+                    check()
+    finally:
+        pool.shutdown(wait=True, cancel_futures=True)
+    print(f"Finished {total} local jobs, {len(failures)} failed.")
+    return failures
+
+
+@contextmanager
+def served(config: DictConfig, jobs: list[DictConfig]) -> Iterator[Optional[object]]:
+    """With ``serve=vllm``, the model server for the jobs' self-hosted agent,
+    every such job pointed at it; else nothing."""
+    serve = config.get("serve")
+    if not serve:
+        yield None
+        return
+    from open_apps.serve import VLLM_CLIENTS, served_model, vllm_server
+
+    model = served_model(jobs)
+    if model is None:
+        print("serve=vllm: no job uses a self-hosted (vLLM) agent; nothing to serve")
+        yield None
+        return
+    vllm_jobs = [j for j in jobs if str(j.agent.get("client_type", "")) in VLLM_CLIENTS]
+    api_key = str(vllm_jobs[0].agent.get("api_key") or "AMI_RULZ")
+    with vllm_server(serve, model, api_key, Path(config.logs_dir) / "vllm.log") as server:
+        for job in vllm_jobs:
+            with open_dict(job):
+                job.agent.hostname = "127.0.0.1"
+                job.agent.port = str(server.port)
+        yield server
 
 
 def run_via_slurm(
@@ -173,6 +307,14 @@ def launch_parallel(
             UserWarning,
             stacklevel=2,
         )
+    shards = int(config.get("shards") or 1)
+    if shards < 1:
+        raise ValueError(f"shards={shards}: run at least one job at a time")
+    if config.get("serve") and cluster != "local":
+        raise ValueError(
+            "serve=vllm starts the server beside local jobs (mode=local). For a SLURM "
+            "sweep, start it with scripts/serve_vllm.sbatch and pass agent.hostname=<node>."
+        )
     logs_root = Path(hydra.utils.to_absolute_path(str(config.logs_dir))).resolve()
     logs_root.mkdir(parents=True, exist_ok=True)
     config.logs_dir = tempfile.mkdtemp(prefix="run-", dir=logs_root)
@@ -193,7 +335,12 @@ def launch_parallel(
     # (log_outputs/ by default), so the preview ranks the new runs among them.
     preview_root = logs_root.parent
     if cluster == "local":
-        run_locally(config, jobs, len(jobs), launcher_class)
+        with served(config, jobs) as server:
+            check = server.check if server is not None else None
+            if shards > 1:
+                run_sharded(jobs, shards, launcher_class, check)
+            else:
+                run_locally(config, jobs, len(jobs), launcher_class, check)
         if config.get("open_leaderboard", True):
             from open_apps.results_preview import launch
 

@@ -33,6 +33,9 @@ defaults:
   # Last, so `apps/language=german` can override each app's content group
   # (see config.yaml).
   - apps/language: null
+  # serve=vllm starts the agent's model server beside a local sweep
+  # (config/serve/vllm.yaml); none by default.
+  - serve: null
   - _self_
 
 # runs multiple tasks for each app variation in parallel
@@ -56,6 +59,13 @@ parallel_tasks:
     # One override now themes every app -- that is the point of the shared
     # `apps/theme` group replacing the per-app `appearance` ones.
     - ["apps/theme=dark"]
+
+# How many jobs a local sweep (mode=local) runs at once, each in its own
+# process with its own web app, its output in <job logs_dir>/job.log. 1 runs
+# them one after another in this process, as before. A self-hosted model
+# batches the concurrent requests, so 8 is a good start on one GPU node; a
+# SLURM sweep ignores it (every job is its own SLURM job).
+shards: 1
 
 # auto-populated by launch_parallel_agents.py
 task_name: null

@@ -812,9 +812,36 @@ uv run launch_parallel_agents.py \
   --config-name=config_parallel_tasks_across_goal_variations mode=slurm_cluster
 ```
 
-Use `mode=local` to run the jobs sequentially in the current process instead of
-on SLURM. This expands to one isolated job per goal phrasing, letting you
-measure how robust an agent is to how the same task is worded.
+Use `mode=local` to run the jobs on this machine instead of on SLURM. This
+expands to one isolated job per goal phrasing, letting you measure how robust an
+agent is to how the same task is worded.
+
+### Running a local sweep faster: `shards` and `serve`
+
+A local sweep runs its jobs one after another unless you give it `shards=N`: then
+it runs N at a time, each in its own process with its own web app, and writes each
+job's output to `<job dir>/job.log` instead of the terminal. A status line counts
+the episodes done and estimates the time left (in a batch log, a line per finished
+job). A failed episode is reported and the rest carry on.
+
+`serve=vllm` starts a vLLM server for the sweep's self-hosted agent on this machine
+(bound to `127.0.0.1`, on a free port), points every job at it, and stops it when the
+sweep ends, or stops the sweep if the server dies. Together they make a whole
+benchmark of one self-hosted model a single command on a GPU node:
+
+```
+uv run launch_parallel_agents.py serve=vllm shards=8 agent=UI-TARS-1.5-7B \
+  'parallel_tasks.task_names=all'
+# on SLURM, one GPU job per model:
+sbatch --gpus-per-node=1 --wrap "uv run launch_parallel_agents.py serve=vllm shards=8 agent=UI-TARS-1.5-7B ..."
+```
+
+vLLM batches the shards' requests, so 8 is a good start on one GPU. Several models
+at once are several such jobs, one per GPU. `config/serve/vllm.yaml` has the
+settings (the `vllm` binary, tensor parallelism, extra flags, startup timeout); by
+default the binary is `$VLLM_VENV/bin/vllm` (`~/venvs/vllm`), else `vllm` on `PATH`.
+`serve` is local-only: for a `mode=slurm_cluster` sweep, start the server with
+`scripts/serve_vllm.sbatch` and pass `agent.hostname=<node>`.
 
 ### Comparing your runs
 
