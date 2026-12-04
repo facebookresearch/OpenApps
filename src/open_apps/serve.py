@@ -165,7 +165,8 @@ def vllm_server(
     command = vllm_command(serve, model, port, api_key)
     log.parent.mkdir(parents=True, exist_ok=True)
     print(f"Serving {model} on 127.0.0.1:{port} (log: {log})")
-    print("  " + shlex.join(command).replace(api_key, "***"))
+    # Built with a placeholder: the key itself never reaches the log.
+    print("  " + shlex.join(vllm_command(serve, model, port, "***")))
     with open(log, "ab") as out:
         # Its own process group, so stopping it also stops vLLM's workers.
         process = subprocess.Popen(
