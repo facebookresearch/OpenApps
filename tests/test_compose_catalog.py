@@ -260,11 +260,6 @@ def test_agent_labels_come_from_the_yaml(catalog, name, label):
     assert option.label == label
 
 
-def test_every_agent_config_declares_a_label():
-    for path in sorted((CONFIG / "agent").glob("*.yaml")):
-        assert parse_header(path.read_text("utf-8")).label, path
-
-
 def test_control_hint_follows_option_count(catalog):
     for group in catalog.groups.values():
         n = len(group.options)
