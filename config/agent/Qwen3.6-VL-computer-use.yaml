@@ -4,7 +4,8 @@
 # The <tools> schema lives in system_prompt; the user message is minimal
 # (task + history + screenshot). Not runnable on its own — the per-model
 # configs (Qwen3.6-27B-computer-use.yaml, Qwen3.6-35B-A3B-computer-use.yaml,
-# Qwen3.8-27B-computer-use.yaml, Qwen3.8-Flash-Next-computer-use.yaml) inherit it.
+# Qwen3.8-27B-computer-use.yaml, Qwen3.8-Flash-Next-computer-use.yaml,
+# GLM-5.3-computer-use.yaml) inherit it.
 defaults:
 - default
 - _self_
