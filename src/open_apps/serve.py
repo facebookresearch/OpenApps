@@ -105,14 +105,15 @@ def vllm_binary(command: Optional[str]) -> list[str]:
     )
 
 
-def vllm_command(serve: DictConfig, model: str, port: int, api_key: str) -> list[str]:
+def vllm_command(serve: DictConfig, model: str, port: int) -> list[str]:
+    """The ``vllm serve`` command line, without ``--api-key``: the caller adds
+    it when starting the server, so the printed command never holds the key."""
     tensor_parallel = serve.get("tensor_parallel_size") or visible_gpus()
     return [
         *vllm_binary(serve.get("command")),
         "serve", model,
         "--host", "127.0.0.1",
         "--port", str(port),
-        "--api-key", api_key,
         *(["--tensor-parallel-size", str(tensor_parallel)] if tensor_parallel else []),
         *[str(a) for a in serve.get("extra_args") or []],
     ]  # fmt: skip
@@ -162,15 +163,14 @@ def vllm_server(
 ) -> Iterator[Server]:
     """Serve ``model`` on a free localhost port until the block exits."""
     port = int(serve.get("port") or free_port())
-    command = vllm_command(serve, model, port, api_key)
+    command = vllm_command(serve, model, port)
     log.parent.mkdir(parents=True, exist_ok=True)
     print(f"Serving {model} on 127.0.0.1:{port} (log: {log})")
-    # Built with a placeholder: the key itself never reaches the log.
-    print("  " + shlex.join(vllm_command(serve, model, port, "***")))
+    print("  " + shlex.join(command) + " --api-key ***")
     with open(log, "ab") as out:
         # Its own process group, so stopping it also stops vLLM's workers.
         process = subprocess.Popen(
-            command, stdout=out, stderr=subprocess.STDOUT, start_new_session=True
+            [*command, "--api-key", api_key], stdout=out, stderr=subprocess.STDOUT, start_new_session=True
         )
     server = Server(process, port, model, log)
     try:

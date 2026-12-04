@@ -540,7 +540,7 @@ def test_serve_starts_vllm_points_the_jobs_at_it_and_stops_it(tmp_path, capsys):
     assert "serve org/M --host 127.0.0.1" in log and "--tensor-parallel-size 2" in log
     assert "--api-key AMI_RULZ" in log
     printed = capsys.readouterr().out
-    assert "--api-key '***'" in printed and "AMI_RULZ" not in printed
+    assert "--trust-remote-code --api-key ***\n" in printed and "AMI_RULZ" not in printed
 
 
 def test_serve_refuses_two_checkpoints_and_skips_hosted_agents():
