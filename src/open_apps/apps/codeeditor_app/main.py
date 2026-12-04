@@ -1127,6 +1127,7 @@ LABELS: dict[str, str] = {
     "spaces_label": "Spaces: {n}",
     "reveal_in_files_label": "Reveal in Files",
     "welcome_fallback_label": "Welcome! Happy coding everyday!",
+    "binary_file_label": "This file isn't text, so the editor can't show it.",
 }
 
 
@@ -1424,8 +1425,19 @@ def newfile_index(current_path):
         i += 1
     return i
 
+def _read_text(path: str) -> str | None:
+    """The file's text, or None if it isn't text: a PDF or an image moved in
+    from Files can't be decoded, and must not crash the page or the state."""
+    try:
+        with open(path) as f:
+            return f.read()
+    except UnicodeDecodeError:
+        return None
+
+
 def get_file_tree(path: str) -> Dict:
-    """Recursively build a file tree structure"""
+    """Recursively build a file tree structure. A file that isn't text is
+    listed with ``content`` None."""
     # base_path = os.path.join(current_dir, "files")
     base_path = current_dir
     tree = {'type': 'folder', 'name': os.path.basename(path), 'children': []}
@@ -1441,7 +1453,7 @@ def get_file_tree(path: str) -> Dict:
                     'type': 'file',
                     'name': item,
                     'path': relative_path,
-                    'content': open(item_path).read()
+                    'content': _read_text(item_path)
                 })
     except OSError:
         pass
@@ -1977,10 +1989,14 @@ def get_file(file: str):
     try:
         # file_path = os.path.join(current_dir, "files", file)
         file_path = os.path.join(current_dir, file)
-        with open(file_path, "r") as f:
-            content = f.read()
+        content = _read_text(file_path)
     except FileNotFoundError:
         content = ""
+    # Not text (a PDF moved in from Files): say so, read-only and with no
+    # Save button, instead of showing its bytes.
+    binary = content is None
+    if binary:
+        content = L("binary_file_label")
     # same layout and sidebar as the main screen
     side_bar = create_sidebar(file)
     file_name = file.split('/')[-1]
@@ -2134,7 +2150,7 @@ def get_file(file: str):
                 renderTabs();
             """)
         ),
-        Div(cls="ce-tab-actions")(save_button, delete_button),
+        Div(cls="ce-tab-actions")(*((delete_button,) if binary else (save_button, delete_button))),
     )
     title = Div(cls="ce-editor-title group")(
         Div(
@@ -2213,6 +2229,7 @@ def get_file(file: str):
                 role="textbox",
                 spellcheck="false",
                 wrap="off",
+                readonly=binary,
                 **{
                     "aria-label": L("code_editor_aria_label", file=file),
                     "aria-multiline": "true",
@@ -2234,6 +2251,7 @@ def get_file(file: str):
                         indentWithTabs: false,
                         smartIndent: true,
                         lineWrapping: true,
+                        readOnly: {str(binary).lower()},
                         screenReaderLabel: {_js(L('code_editor_short_label'))},
                         inputStyle: 'contenteditable',
                         role: 'textbox',
@@ -2278,6 +2296,10 @@ def save_file(file: str, content: dict):
         # Be cautious! Path traversal attack prevention
         if not os.path.abspath(file_path).startswith(os.path.abspath(current_dir)):
             return {"success": False, "error": "Invalid file path."}
+        # Never write over a file that isn't text: renaming from the title
+        # saves first, and would replace a PDF with the editor's notice.
+        if os.path.isfile(file_path) and _read_text(file_path) is None:
+            return {"success": False, "error": "This file isn't text, so it can't be saved."}
         # check if the parent directory exists: if not, create it
         os.makedirs(os.path.dirname(file_path), exist_ok=True)
         with open(file_path, "w") as f:
