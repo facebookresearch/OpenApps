@@ -4,7 +4,7 @@
 # the sweep ends (src/open_apps/serve.py). Local sweeps only (mode=local): on a
 # GPU node, one `sbatch` of one command serves the model and runs the sweep.
 #
-#   uv run launch_parallel_agents.py serve=vllm shards=8 agent=UI-TARS-1.5-7B \
+#   uv run launch_parallel_agents.py serve=vllm max_parallel=8 agent=UI-TARS-1.5-7B \
 #     'parallel_tasks.task_names=all'
 #
 # Every value can be overridden on the command line (serve.port=8001 ...).
