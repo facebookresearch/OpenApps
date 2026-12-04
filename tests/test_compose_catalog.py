@@ -451,9 +451,15 @@ def test_a_group_only_the_sweep_config_names_builds(bench):
     assert option.sets == {"browsergym_env_args.max_steps": 45}
 
 
+#: Groups only config_parallel_tasks.yaml lists: they bind the sweep target alone.
+#: ``serve`` starts a model server beside a local sweep (config/serve/).
+SWEEP_ONLY = {"serve"}
+
+
 def test_groups_config_yaml_names_keep_every_target(bench, catalog):
     for path, group in catalog.groups.items():
-        assert group.targets == list(catalog.targets), path
+        expected = ["sweep"] if path in SWEEP_ONLY else list(catalog.targets)
+        assert group.targets == expected, path
         assert not group.pins_sweep, path
         assert bench.groups[path].targets == group.targets, path
 

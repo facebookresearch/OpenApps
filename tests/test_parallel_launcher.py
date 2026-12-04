@@ -340,3 +340,115 @@ def test_local_uses_the_supplied_launcher(catalogs, monkeypatch):
     )
     parallel_launcher.run_locally(config, jobs, len(jobs), OpenAppsLauncher)
     assert calls == [(job, OpenAppsLauncher) for job in jobs]
+
+
+class _RecordingLauncher:
+    """Writes where and in which process it ran; fails on task ``boom``."""
+
+    def __init__(self, config):
+        self.config = config
+
+    def launch(self):
+        import os
+
+        print(f"running {self.config.task_name}")
+        Path(self.config.logs_dir, "ran").write_text(str(os.getpid()))
+        if self.config.task_name == "boom":
+            raise RuntimeError("the web app never came up")
+
+
+def _jobs(tmp_path, names):
+    return [
+        OmegaConf.create({"job_id": i, "task_name": name, "logs_dir": str(tmp_path / str(i))})
+        for i, name in enumerate(names)
+    ]
+
+
+def test_shards_run_jobs_concurrently_and_a_failure_does_not_stop_the_rest(tmp_path, capsys):
+    jobs = _jobs(tmp_path, ["a", "boom", "c", "d"])
+    failures = parallel_launcher.run_sharded(jobs, 2, _RecordingLauncher, start_method="fork")
+    assert [(job.task_name, error) for job, error in failures] == [
+        ("boom", "RuntimeError: the web app never came up")
+    ]
+    assert all((tmp_path / str(i) / "ran").is_file() for i in range(4))
+    pids = {(tmp_path / str(i) / "ran").read_text() for i in range(4)}
+    assert str(__import__("os").getpid()) not in pids  # in workers, not this process
+    # Each job's output lands in its own job.log, not interleaved on the terminal.
+    assert "running c" in (tmp_path / "2" / "job.log").read_text()
+    assert "Traceback" in (tmp_path / "1" / "job.log").read_text()
+    out = capsys.readouterr()
+    assert "running" not in out.out and "job 1 (boom) failed" in out.err
+    assert "Finished 4 local jobs, 1 failed." in out.out
+
+
+def test_shards_stop_when_the_check_raises(tmp_path):
+    def dead():
+        raise RuntimeError("vLLM exited")
+
+    with pytest.raises(RuntimeError, match="vLLM exited"):
+        parallel_launcher.run_sharded(
+            _jobs(tmp_path, ["a", "b"]), 1, _RecordingLauncher, check=dead, start_method="fork"
+        )
+
+
+def test_serve_and_shards_compose_and_serve_is_local_only(monkeypatch, tmp_path):
+    with initialize_config_dir(config_dir=str(config_dir()), version_base=None):
+        config = compose(
+            config_name="config_parallel_tasks",
+            overrides=["serve=vllm", "shards=4", f"logs_dir={tmp_path}/logs"],
+        )
+    assert config.shards == 4 and config.serve.name == "vllm"
+    assert config.serve.extra_args == ["--trust-remote-code"]
+    monkeypatch.chdir(tmp_path)
+    config.cluster = "slurm"
+    with pytest.raises(ValueError, match="serve=vllm starts the server beside local jobs"):
+        parallel_launcher.launch_parallel(config)
+
+
+FAKE_VLLM = '''
+import http.server, json, sys
+args = sys.argv[1:]
+model, port = args[1], int(args[args.index("--port") + 1])
+print("fake vllm", " ".join(args), flush=True)
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        body = json.dumps({"data": [{"id": model}]}).encode()
+        self.send_response(200); self.end_headers(); self.wfile.write(body)
+    def log_message(self, *a): pass
+http.server.HTTPServer(("127.0.0.1", port), H).serve_forever()
+'''
+
+
+def test_serve_starts_vllm_points_the_jobs_at_it_and_stops_it(tmp_path):
+    from open_apps import serve as S
+
+    script = tmp_path / "fake_vllm.py"
+    script.write_text(FAKE_VLLM)
+    serve = OmegaConf.create({
+        "command": f"{sys.executable} {script}", "port": None, "tensor_parallel_size": 2,
+        "extra_args": ["--trust-remote-code"], "startup_timeout": 30, "poll_interval": 0.2,
+    })  # fmt: skip
+    config = OmegaConf.create({"serve": serve, "logs_dir": str(tmp_path)})
+    agent = {"client_type": "vllm", "model_name": "org/M", "hostname": None, "port": "8000"}
+    jobs = [OmegaConf.create({"agent": agent}), OmegaConf.create({"agent": agent})]
+    with parallel_launcher.served(config, jobs) as server:
+        assert S.lists_model(server.port, "AMI_RULZ", "org/M")
+        assert {(j.agent.hostname, j.agent.port) for j in jobs} == {("127.0.0.1", str(server.port))}
+        server.check()
+        process = server.process
+    assert process.poll() is not None  # stopped with the sweep
+    log = (tmp_path / "vllm.log").read_text()
+    assert "serve org/M --host 127.0.0.1" in log and "--tensor-parallel-size 2" in log
+    assert "--api-key AMI_RULZ" in log
+
+
+def test_serve_refuses_two_checkpoints_and_skips_hosted_agents():
+    from open_apps import serve as S
+
+    def job(client, model):
+        return OmegaConf.create({"agent": {"client_type": client, "model_name": model}})
+
+    with pytest.raises(S.ServeError, match="serves one model"):
+        S.served_model([job("vllm", "a"), job("vllm", "b")])
+    assert S.served_model([job("openai", "gpt"), job("dummy", "dummy")]) is None
+    assert S.served_model([job("vllm", "a"), job("openai", "gpt")]) == "a"
