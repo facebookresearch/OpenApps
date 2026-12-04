@@ -202,11 +202,17 @@ def resolve_auto_hostnames(
     jobs: Sequence[DictConfig], find: Callable[..., str] = find_vllm_host
 ) -> dict[tuple[str, str], str]:
     """Point every job whose agent says ``hostname: auto`` at the node serving
-    its model, one lookup per (model, port). Returns what was found."""
+    its model, one lookup per (model, port). Returns what was found.
+
+    Only self-hosted (``client_type: vllm``) agents are looked up, so one
+    ``agent.hostname=auto`` covers an ``agents=`` sweep that mixes them with
+    hosted APIs, which ignore the hostname."""
     found: dict[tuple[str, str], str] = {}
     for job in jobs:
         agent = job.get("agent")
         if agent is None or agent.get("hostname") != AUTO_HOST:
+            continue
+        if str(agent.get("client_type") or "vllm") != "vllm":
             continue
         key = (str(agent.get("model_name")), str(agent.get("port") or 8000))
         if key not in found:
