@@ -492,6 +492,20 @@
           h("p", { class: "meta-line" }, h("span", { class: "suite-name", text: tab.suite || this.suite }), " ", bits.join(" · ")),
           rows.length ? this.controls() : null),
         rows.length ? this.table(rows, tab) : this.empty(),
+        this.sweeps(tab),
+      );
+    }
+
+    /** The sweep commands the runs came from, as typed, under the table. */
+    sweeps(tab) {
+      const commands = Array.isArray(tab.commands) ? tab.commands : [];
+      if (!commands.length) return null;
+      return h("div", { class: "command sweeps" },
+        h("p", { class: "label", text: commands.length === 1 ? "Sweep command" : "Sweep commands" }),
+        commands.map((c) => [
+          h("p", { class: "command-label", text: c.label }),
+          this.commandBox(c.text),
+        ]),
       );
     }
 

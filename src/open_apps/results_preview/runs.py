@@ -82,6 +82,7 @@ _CONFIG_KEYS = (
     "device",
     "task_termination",
     "cluster",
+    "sweep_command",
     *COMMIT_KEYS,
 )
 #: The z for a two-sided 95% interval.
@@ -105,6 +106,7 @@ class Run:
     error: Optional[str] = None
     tokens: Optional[int] = None  # input + output over the episode, if recorded
     overrides: tuple[str, ...] = ()  # the app variation's overrides, as launched
+    sweep_command: Optional[str] = None  # the launch_parallel_agents.py line, as typed
     #: How its job was set up (shared by every run of one config file).
     setup: Optional[Setup] = field(default=None, compare=False)
     goal: Optional[str] = None
@@ -276,6 +278,10 @@ def episode_tokens(summary: dict) -> Optional[int]:
     return int(sum(counts)) if counts else None
 
 
+def _text_or_none(value: Any) -> Optional[str]:
+    return str(value) if value else None
+
+
 def read_run(
     exp_dir: Path, config: dict, root: Path, setup: Optional[Setup] = None
 ) -> Run:
@@ -316,6 +322,7 @@ def read_run(
         error=str(error).strip().splitlines()[-1][:300] if error else None,
         tokens=episode_tokens(summary),
         overrides=variation_overrides(config.get("app_overrides")),
+        sweep_command=_text_or_none(config.get("sweep_command")),
         setup=setup,
         goal=" ".join(str(goal).split()) if goal else None,
         task_class=str(task.get("_target_")) if task.get("_target_") else None,

@@ -240,6 +240,23 @@ def rows_of(doc: dict) -> list[dict]:
     return tab["rows"]
 
 
+def test_the_page_lists_the_sweep_commands_under_the_models(tmp_path):
+    first = "uv run launch_parallel_agents.py agents=Model-A,Model-B themes=dark"
+    make_run(tmp_path / "s1" / "0", agent="Model-A", started="2025-01-01_10-00-00",
+             extra={"sweep_command": first})
+    make_run(tmp_path / "s1" / "1", agent="Model-B", started="2025-01-01_10-00-01",
+             extra={"sweep_command": first})
+    make_run(tmp_path / "s2" / "0", agent="Model-C", started="2025-01-02_10-00-00",
+             extra={"sweep_command": "uv run launch_parallel_agents.py agent=Model-C"})
+    make_run(tmp_path / "old" / "0", agent="Model-D", started="2024-12-31_10-00-00")  # none
+    doc = page_doc(P.Page(R.collect([tmp_path]), background_seed=0).html())
+    (tab,) = doc["suites"].values()
+    assert tab["commands"] == [
+        {"text": first, "label": "2 runs · Model-A, Model-B"},
+        {"text": "uv run launch_parallel_agents.py agent=Model-C", "label": "1 run · Model-C"},
+    ]  # fmt: skip
+
+
 def make_episode(
     job_dir: Path,
     *,

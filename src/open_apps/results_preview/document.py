@@ -304,6 +304,23 @@ def model_row(row: ModelRow) -> dict:
     }
 
 
+def sweep_commands(runs: Sequence[Run]) -> list[dict]:
+    """The sweeps behind the runs, as typed (each job records its
+    ``sweep_command``), oldest first, each labelled with the models it ran."""
+    sweeps: dict[str, list[Run]] = {}
+    for run in sorted(runs, key=lambda r: r.started):
+        if run.sweep_command:
+            sweeps.setdefault(run.sweep_command, []).append(run)
+    return [
+        {
+            "text": text,
+            "label": f"{_plural(len(swept), 'run')} · "
+            + ", ".join(sorted({r.agent for r in swept})),
+        }
+        for text, swept in sweeps.items()
+    ]
+
+
 def tab_name(paths: Sequence[str]) -> str:
     names = [Path(p).resolve().name or str(p) for p in paths]
     return " + ".join(names) if names else "runs"
@@ -326,6 +343,7 @@ def document(results: Results) -> dict:
                 "episodes": results.n_episodes,
                 "tasks": len({r.task for r in results.runs if not r.errored}),
                 "rows": [model_row(r) for r in results.rows],
+                "commands": sweep_commands(results.runs),
             }
         },
     }

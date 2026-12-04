@@ -118,6 +118,9 @@ seed: 233
 
 # do not set this. Automatically set to record apps overrides for logging
 app_overrides: null
+# do not set this. The sweep's command line as typed, recorded with every job
+# for the results page (open_apps.results_preview)
+sweep_command: null
 
 # tells hydra to store logs for sweeps or runs in logs_dir
 hydra:
