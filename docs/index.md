@@ -12,6 +12,28 @@ Why OpenApps? Evaluate and train multimodal agents to use apps like humans do (b
 
 ✅ **Ground truth rewards**: task rewards are based on the underlying state and all app logic is transparent in Python
 
+### How it compares
+
+| | OpenApps | MiniWoB++ | WebShop | WebArena | OSWorld | AndroidWorld |
+| --- | :---: | :---: | :---: | :---: | :---: | :---: |
+| Runs on one CPU: no Docker, VM or emulator | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ |
+| Resets in seconds | ✅ | ✅ | ✅ | ❌ | ❌ | ➖ |
+| Rewards computed from app state | ✅ | ✅ | ✅ | ➖ | ✅ | ✅ |
+| Varies appearance, layout and language | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Tasks that span several apps | ✅ | ❌ | ❌ | ✅ | ✅ | ✅ |
+| App logic you can read and change | ✅ | ✅ | ✅ | ➖ | ❌ | ❌ |
+| Screenshot + pixel actions (computer use) | ✅ | ✅ | ➖ | ✅ | ✅ | ✅ |
+| Accessibility tree / DOM | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| MCP server included | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Real-world software | ❌ | ❌ | ❌ | ✅ | ✅ | ✅ |
+
+<sub>✅ built in · ➖ partly · ❌ not built in, as far as we know at the time of writing (corrections welcome).</sub>
+
+OpenApps trades realism for control: simpler apps than real web or desktop software, in
+exchange for measuring reliability across thousands of versions of each app. Agents can use
+it through computer use, the accessibility tree or MCP. [How OpenApps compares](comparison.md)
+has the details, a SWOT analysis, and when to use each mode.
+
 ### Install
 
 Install the conda alternative [uv](https://docs.astral.sh/uv/getting-started/) and clone the repo:
