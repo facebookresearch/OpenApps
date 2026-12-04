@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Optional, Sequence
 
 from open_apps.results_preview.page import DEFAULT_PORT, Page, plural, serve
+from open_apps.results_preview.progress import Status
 from open_apps.results_preview.runs import Results, collect
 
 DEFAULT_LOGS = Path("log_outputs")
@@ -95,12 +96,16 @@ def launch(paths: Sequence[str | Path], open_browser: bool = True) -> None:
         print(f"See every model's results with:\n  {command(paths)}")
         return
     try:
-        results = collect(paths)
+        with Status() as status:
+            results = collect(paths, status=status)
+            if results.rows:
+                status.step("Building the page")
+                page = Page(results)
         if not results.rows:
             print(no_runs(paths))
             return
         print(summary(results))
-        serve(Page(results), open_browser=open_browser)
+        serve(page, open_browser=open_browser)
     except Exception as exc:  # noqa: BLE001
         print(
             f"Results preview failed: {type(exc).__name__}: {exc}\n"
@@ -145,7 +150,10 @@ def main(argv: Optional[list[str]] = None) -> int:
     args = parser.parse_args(argv)
 
     paths = args.paths or [DEFAULT_LOGS]
-    results = collect(paths, args.agent, args.task)
+    with Status() as status:
+        results = collect(paths, args.agent, args.task, status=status)
+    if status.enabled:
+        print(f"Scanned and read the runs in {status.elapsed:.1f}s", file=sys.stderr)
     shown = results.skipped if args.verbose else results.skipped[:_SHOW_SKIPPED]
     for where, why in shown:
         print(f"skipped {where}: {why}", file=sys.stderr)
@@ -158,9 +166,15 @@ def main(argv: Optional[list[str]] = None) -> int:
         print(no_runs(paths), file=sys.stderr)
         return 1
     print(summary(results))
-    page = Page(results, args.background_seed)
+    with Status() as status:
+        status.step("Building the page")
+        page = Page(results, args.background_seed)
+        if args.out:
+            pdf = Path(args.out).suffix.lower() == ".pdf"
+            status.step("Rendering the PDF with Chromium" if pdf else "Writing")
+            out = page.write(args.out)
     if args.out:
-        print(f"wrote {page.write(args.out)}")
+        print(f"wrote {out}")
         return 0
     serve(page, args.host, args.port, open_browser=not args.no_open)
     return 0

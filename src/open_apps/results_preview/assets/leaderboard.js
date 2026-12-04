@@ -56,7 +56,8 @@
       description: "mean steps of the episodes that failed: near max steps means it ran out of steps, well below means it stopped short",
     },
     { key: "total_steps", label: "Total steps", kind: "total", total: "steps", better: "asc", description: "steps summed across every run" },
-    { key: "tasks", label: "Tasks", kind: "total", total: "tasks", better: "desc", description: "episodes scored (re-runs of a cell count once; errored runs are left out)" },
+    { key: "episodes", label: "Episodes", kind: "total", total: "episodes", better: "desc", description: "episodes scored: each task once per app variation and seed (re-runs of a cell count once; errored runs are left out)" },
+    { key: "tasks", label: "Tasks", kind: "total", total: "tasks", better: "desc", description: "distinct tasks among the scored episodes" },
     { key: "tokens", label: "Tokens", kind: "total", total: "tokens_mean", fmt: "compact", better: "asc", group: "tokens", description: "mean tokens (in + out) per episode, over the episodes whose agent reported them" },
   ];
   const DEFAULT_SORT = { key: "success", dir: "desc" };
@@ -480,10 +481,10 @@
 
     panel(tab, tabbed) {
       const rows = tab.rows || [];
-      const tasks = rows.reduce((n, r) => n + ((totalsOf(r) || {}).tasks || 0), 0);
       const bits = [
         `${rows.length} ${rows.length === 1 ? "model" : "models"}`,
-        tasks ? `${int(tasks)} tasks` : null,
+        isNum(tab.episodes) && tab.episodes ? `${int(tab.episodes)} episodes` : null,
+        isNum(tab.tasks) && tab.tasks ? `${int(tab.tasks)} ${tab.tasks === 1 ? "task" : "tasks"}` : null,
         this.doc.generated_at ? `built ${String(this.doc.generated_at).slice(0, 10)}` : null,
       ].filter(Boolean);
       return h("section", tabbed ? { id: "suite-panel", role: "tabpanel", "aria-labelledby": `tab-${tab.suite || this.suite}` } : { id: "suite-panel" },
@@ -610,8 +611,8 @@
       const value = t[col.total];
       if (col.fmt === "mean") return this.numCell(value, mean, "not reported");
       if (col.fmt !== "compact") return this.numCell(value, int, "not reported");
-      const partial = isNum(t.tokens_reported) && isNum(t.tasks) && t.tokens_reported < t.tasks
-        ? ` over the ${t.tokens_reported} of ${t.tasks} episodes that reported tokens` : "";
+      const partial = isNum(t.tokens_reported) && isNum(t.episodes) && t.tokens_reported < t.episodes
+        ? ` over the ${t.tokens_reported} of ${t.episodes} episodes that reported tokens` : "";
       return this.numCell(value, compact, "not reported", isNum(value) ? `${int(value)}${partial}` : null);
     }
 
@@ -627,11 +628,11 @@
       const t = d.totals || {};
       const episodes = d.episodes || [];
       const where = [
-        isNum(t.tasks) ? `${int(t.tasks)} tasks` : null,
+        isNum(t.episodes) ? `${int(t.episodes)} episodes` : null,
+        isNum(t.tasks) ? `${int(t.tasks)} ${t.tasks === 1 ? "task" : "tasks"}` : null,
         isNum(t.apps) ? `${t.apps} ${t.apps === 1 ? "app" : "apps"}` : null,
       ].filter(Boolean).join(" · ");
       const context = [
-        isNum(t.distinct_tasks) ? `${t.distinct_tasks} distinct tasks` : null,
         tab.suite || this.suite,
         isNum(row.covered) && isNum(row.n_cells) ? `${row.covered}/${row.n_cells} cells` : null,
         isNum(t.errored) && t.errored > 0 ? `${t.errored} errored (not scored)` : null,
@@ -671,9 +672,9 @@
         h("p", { class: "tile-label", text: label }),
         h("p", { class: "tile-value", text: value }),
         sub ? h("p", { class: "tile-sub", text: sub }) : null);
-      const partial = isNum(t.tokens_reported) && t.tokens_reported < t.tasks ? ` · ${t.tokens_reported} of ${t.tasks} episodes reported` : "";
+      const partial = isNum(t.tokens_reported) && t.tokens_reported < t.episodes ? ` · ${t.tokens_reported} of ${t.episodes} episodes reported` : "";
       return h("div", { class: "tiles" },
-        tile("Success", this.rate(s.rate), isNum(t.successes) ? `${int(t.successes)} successful / ${int(t.scored)} tasks${ci}` : null, "good"),
+        tile("Success", this.rate(s.rate), isNum(t.successes) ? `${int(t.successes)} passed / ${int(t.scored)} episodes${ci}` : null, "good"),
         tile("Mistakes", int(t.mistakes), isNum(t.mistakes) && t.scored ? `${pct(t.mistakes / t.scored)} of scored episodes failed their check` : null, t.mistakes ? "bad" : "bad zero"),
         tile("Steps", int(t.steps), isNum(t.steps_mean) ? `avg ${mean(t.steps_mean_success)} passed · ${mean(t.steps_mean_failure)} failed · median ${mean(t.steps_median)}` : null),
         tile("Tokens", compact(t.tokens_mean),
@@ -792,7 +793,7 @@
         rows.length ? h("div", { class: "table-wrap", id: "breakdown-table", role: "tabpanel", tabindex: "0", "aria-label": `${label} breakdown` },
           h("table", { class: "board breakdown-table" },
             h("thead", {}, h("tr", {},
-              [this.by === "app" ? "App / layout" : label, "Tasks", "Success", "Mistakes", "Steps ✓", "Steps ✗"].map((t, i) => h("th", { scope: "col", class: i ? "num" : null, text: t })))),
+              [this.by === "app" ? "App / layout" : label, "Episodes", "Tasks", "Success", "Mistakes", "Steps ✓", "Steps ✗"].map((t, i) => h("th", { scope: "col", class: i ? "num" : null, text: t })))),
             h("tbody", {}, this.by === "app"
               ? rows.flatMap((app) => [
                 this.breakdownRow(appLabel(app.value), app, maxMistakes, "group"),
@@ -808,6 +809,7 @@
       const rate = r.success_rate;
       return h("tr", { class: kind ? `b-${kind}` : null },
         h("th", { scope: "row" }, kind === "sub" ? h("span", { class: "indent", "aria-hidden": "true", text: "↳ " }) : null, name),
+        h("td", { class: "num", text: int(r.episodes) }),
         h("td", { class: "num", text: int(r.tasks) }),
         h("td", { class: "num bar-cell" },
           h("span", { class: "val", text: this.rate(rate) }),
@@ -977,7 +979,7 @@
           "with a 95% Wilson interval. A mistake is a scored episode that failed its check; \"ended\" is why it stopped. ",
           "Errored runs hit an infrastructure error (the web app or model server failed), not an agent failure, and are left out of the rate. ",
           "Steps are per episode, totals are summed across every run, and re-runs of a cell count once: an errored run loses to its re-run, otherwise the later run wins. ",
-          "This is a local preview of your own runs, not a benchmark result: models are ranked side by side whatever tasks they ran, so compare Tasks too."),
+          "This is a local preview of your own runs, not a benchmark result: models are ranked side by side whatever they ran, so compare Episodes and Tasks too. An episode is one run of a task in one app variation with one seed, so a task run under 11 variations is 11 episodes."),
         method ? h("details", { class: "ci-method" },
           h("summary", { text: "How the intervals are computed" }),
           h("p", { text: method })) : null,
