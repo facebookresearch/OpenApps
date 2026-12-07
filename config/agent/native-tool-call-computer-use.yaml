@@ -1,0 +1,59 @@
+# label: Native tool-call computer-use base (not runnable alone)
+#
+# Screenshot-only computer use through the model's own tool-call API: the
+# computer_use schema below is sent as OpenAI `tools=`, the server's
+# --tool-call-parser decodes the model's native call format, and VLLMChatModel
+# renders the reply back to <tool_call> text for the qwen3vl action_parser (same
+# 5 actions, same 0-1000 coordinate space as Qwen3.6-VL-computer-use). Serve
+# with `--enable-auto-tool-choice --tool-call-parser <family>`. Inherited by
+# DeepSeek-V4.1-Flash-computer-use.yaml.
+defaults:
+- Qwen3.6-VL-computer-use
+- _self_
+
+tool_choice: required
+
+tools:
+- type: function
+  function:
+    name: computer_use
+    description: |-
+      Use a mouse and keyboard to interact with a computer.
+      * The screen's resolution is 1000x1000.
+      * Make sure to click any buttons, links, icons, etc with the cursor tip in the center of the element.
+      * Available actions: mouse_click, mouse_dblclick, type, scroll, wait.
+    parameters:
+      type: object
+      required: [action]
+      properties:
+        action:
+          type: string
+          enum: [mouse_click, mouse_dblclick, type, scroll, wait]
+          description: |-
+            The action to perform. The available actions are:
+            * `mouse_click`: Move the mouse to a location and click a mouse button.
+            * `mouse_dblclick`: Move the mouse to a location and double click a mouse button.
+            * `type`: Types a string of text through the keyboard. If you want to submit your input (send a chat message, save a todo, submit a form), end `content` with `\n`.
+            * `scroll`: Scroll horizontally and vertically by [dx, dy] pixels. Positive dx scrolls right, positive dy scrolls down.
+            * `wait`: Sleep ~5 seconds and re-screenshot. Use when a page is still loading or an action's effect has not yet appeared.
+        coordinate:
+          type: array
+          items: {type: integer}
+          description: (x, y) integer pixel coordinate from the top-left, in the 0-1000 screen space. Required by mouse_click / mouse_dblclick.
+        content:
+          type: string
+          description: Text to type. End with `\n` to submit the field. Required by type.
+        delta:
+          type: array
+          items: {type: integer}
+          description: "[delta_x, delta_y] scroll amounts in pixels (0-1000 screen space). Required by scroll."
+
+prompt_txt:
+  system_prompt: |-
+    You are a GUI agent. You are given a task and your action history, with screenshots. You need to perform the next action to complete the task.
+
+    At every step, write one short sentence describing what to do in the UI, then call the `computer_use` tool exactly once.
+
+    Rules:
+    - Use the action history to avoid repeating an action that didn't change the page. If your previous click did not move you toward the goal, choose a different target.
+    - Coordinates are in a 0-1000 space over the screenshot, whatever its pixel size.
