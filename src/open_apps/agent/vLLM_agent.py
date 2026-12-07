@@ -1,6 +1,7 @@
 # --- Standard Library Imports ---
 import dataclasses
 from dataclasses import asdict
+import json
 import logging
 from pathlib import Path
 from typing import Any
@@ -22,6 +23,7 @@ from .vLLM_prompt import VllmMainPrompt, PromptFlags
 from .action_parsers import get_action_parser
 
 from anthropic import AnthropicBedrock
+from omegaconf import OmegaConf
 from openai import AzureOpenAI, OpenAI
 
 # --- Logging Setup ---
@@ -46,6 +48,8 @@ class ModelArgs(BaseModelArgs):
     aws_session_token: str = None
     aws_region: str = "us-west-2"
     base_url: str = None
+    tools: list = None
+    tool_choice: str = "auto"
 
     def make_model(self) -> AbstractChatModel:
         logger.info(f"Creating Model with model_name: {self.model_name}")
@@ -84,6 +88,8 @@ class ModelArgs(BaseModelArgs):
                 min_retry_wait_time=60,
                 client_class=client_class,
                 client_args=client_args,
+                tools=self.tools,
+                tool_choice=self.tool_choice,
             )
 
         elif self.client_type == "azure":
@@ -155,6 +161,8 @@ class VLLMChatModel(ChatModel):
         host_name_updated_on="2025-01-01:00:00:00",
         client_class=None,
         client_args=None,
+        tools=None,
+        tool_choice="auto",
     ):
         super().__init__(
             model_name=model_name,
@@ -168,6 +176,56 @@ class VLLMChatModel(ChatModel):
             pricing_func=None,
         )
         self.host_name_updated_on = host_name_updated_on
+        # OpenAI-style tool schemas. When set, the request carries `tools=` and
+        # the server's --tool-call-parser decodes the model's native call
+        # format (e.g. DeepSeek); the reply is rendered back to the
+        # <think>/<tool_call> text the qwen3vl action_parser reads, so history
+        # and parsing stay shared with the prompt-schema agents.
+        if tools is not None and not isinstance(tools, list):
+            tools = OmegaConf.to_container(tools, resolve=True)  # from the yaml
+        self.tools = (
+            [OmegaConf.to_container(t, resolve=True) if OmegaConf.is_config(t) else t for t in tools]
+            if tools
+            else None
+        )
+        self.tool_choice = tool_choice
+        if self.tools:
+            self.client.chat.completions.create = with_native_tools(
+                self.client.chat.completions.create, self.tools, self.tool_choice
+            )
+
+
+def with_native_tools(create, tools: list, tool_choice: str):
+    """Wrap ``chat.completions.create`` to send ``tools=`` and flatten each
+    reply with render_tool_call_message."""
+
+    def create_with_tools(**kwargs):
+        kwargs.pop("logprobs", None)
+        completion = create(**kwargs, tools=tools, tool_choice=tool_choice)
+        for choice in completion.choices:
+            choice.message.content = render_tool_call_message(choice.message)
+        return completion
+
+    return create_with_tools
+
+
+def render_tool_call_message(message) -> str:
+    """Flatten an OpenAI chat message with native tool_calls into
+    ``<think>reasoning</think>content<tool_call>{json}</tool_call>`` text."""
+    parts = []
+    reasoning = getattr(message, "reasoning_content", None) or getattr(message, "reasoning", None)
+    if reasoning:
+        parts.append(f"<think>{reasoning.strip()}</think>")
+    if message.content:
+        parts.append(message.content.strip())
+    for call in message.tool_calls or []:
+        try:
+            arguments = json.loads(call.function.arguments or "{}")
+        except json.JSONDecodeError:
+            arguments = call.function.arguments
+        payload = json.dumps({"name": call.function.name, "arguments": arguments})
+        parts.append(f"<tool_call>\n{payload}\n</tool_call>")
+    return "\n".join(parts)
 
 
 class BedrockChatModel(AnthropicChatModel):
@@ -254,6 +312,10 @@ class AgentArgs(AgentLabAgentArgs):
     # User-message sections to render; None = legacy default. See
     # VllmMainPrompt._SECTION_RENDERERS.
     prompt_sections: list[str] = None
+    # Native tool calling: OpenAI-style tool schemas sent as `tools=` (see
+    # VLLMChatModel). None keeps the schema in the system prompt.
+    tools: list = None
+    tool_choice: str = "auto"
 
     def make_flags(self) -> PromptFlags:
         return PromptFlags(
@@ -307,6 +369,8 @@ class AgentArgs(AgentLabAgentArgs):
             aws_session_token=self.aws_session_token,
             aws_region=self.aws_region,
             base_url=self.base_url,
+            tools=self.tools,
+            tool_choice=self.tool_choice,
         )
 
     def make_agent(self) -> Agent:

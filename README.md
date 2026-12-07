@@ -205,6 +205,19 @@ SLURM sweep prints the command. On a cluster login node it prints the `ssh -N -L
 brings the page to your laptop. See [docs/results-preview.md](docs/results-preview.md) for what
 it reads, how re-runs count, and copying runs off a cluster.
 
+### Drive the apps from your own agent (MCP)
+
+OpenApps is also an MCP server, so Claude Code, Claude Desktop, Cursor, VS Code, Codex, or any
+other MCP client can use the apps as an environment: reset, act on screenshots, and score
+against any task set.
+
+```bash
+claude mcp add openapps -- uv run --directory /path/to/OpenApps python -m open_apps.mcp
+```
+
+See [docs/mcp.md](docs/mcp.md) for the config for each client and a walkthrough of an episode,
+and the [MCP reference](docs/mcp-reference.md) for every tool and flag.
+
 ## Environment variables
 
 Copy [`.env.example`](.env.example) and fill in what you need — `launch_agent.py` and
@@ -234,7 +247,7 @@ The batch scripts take environment variables too (`AGENTS`, `COUNT`, `MAX_PARALL
 `VLLM_HOST`, …), but they are read by the shell, **not** through `.env` — export them at the
 call site, or `set -a; source .env; set +a` first. They are listed in the
 [agents docs](https://facebookresearch.github.io/OpenApps/agents/); the MCP server's
-variables are in [`src/open_apps/mcp/README.md`](src/open_apps/mcp/README.md).
+variables are in the [MCP reference](https://facebookresearch.github.io/OpenApps/mcp-reference/#launch).
 
 ## Running on a cluster
 

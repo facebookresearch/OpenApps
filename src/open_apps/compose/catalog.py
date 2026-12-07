@@ -39,8 +39,8 @@ from typing import Any, Literal
 from omegaconf import DictConfig, OmegaConf
 
 from open_apps import config_dir
-from open_apps.apps.availability import task_needs_onlineshop
 from open_apps.compose.rules import RULES_FILE, load_rules
+from open_apps.task_apps import task_apps
 
 __all__ = ["RULES_FILE", "Catalog", "build_catalog", "humanize", "parse_header"]
 
@@ -85,34 +85,6 @@ _GROUP_LABELS = {
     "apps/pop_ups": "Pop-ups",
     "apps/chrome": "Window chrome",
 }
-
-# Which app's state a task class rewrites (and so which app it touches). Keyed
-# on the class name rather than imported from open_apps.tasks.tasks so the
-# catalog builds without importing browsergym. A class missing here derives no
-# apps -- see derive_task_apps.
-TASK_CLASS_APPS: dict[str, tuple[str, ...]] = {
-    "AddEventTask": ("calendar",),
-    "RemoveEventTask": ("calendar",),
-    "AddToDoTask": ("todo",),
-    "MarkToDoDoneTask": ("todo",),
-    "DeleteToDoTask": ("todo",),
-    "SendMessageTask": ("messenger",),
-    "SavePlaceTask": ("maps",),
-    "RemoveLandmarkTask": ("maps",),
-    "EditFileTask": ("code_editor",),
-}
-
-# NavigateToAppTask names apps by URL stem (tasks._NAV_APP_URL_PREFIXES); map
-# them onto the config/apps group names the rest of the catalog uses.
-NAV_APP_NAMES = {
-    "map": "maps",
-    "messages": "messenger",
-    "codeeditor": "code_editor",
-    "uilibrary": "ui_library",
-}
-# Every task starts on the start page, so "touches start_page" carries no
-# information and would match every task.
-_NOT_A_TASK_APP = {"start_page"}
 
 
 # ---------------------------------------------------------------------------
@@ -500,41 +472,11 @@ def _goal_label(goal: str) -> str:
 def derive_task_apps(task_cfg: Any) -> list[str]:
     """Which config/apps apps a task touches, for the ``task_app`` rule fact.
 
-    Derived from the task's class, not its goal text: each task class rewrites
-    one app's state (:data:`TASK_CLASS_APPS`), ``NavigateToAppTask`` touches
-    its ``source_app`` and ``target_app``, and ``CompositeTask`` the union of
-    its sub-tasks. On top of that, ``onlineshop`` is added exactly when
-    :func:`open_apps.apps.availability.task_needs_onlineshop` says so, so the
-    composer flags the same tasks ``AgentLauncher.check_task_can_run`` refuses.
-
-    Known blind spot: an app a task only *reads* (the OpenBanking tasks look a
-    figure up in the bank, then write it to todo/calendar/messenger) is not
-    derived, because nothing in the task config says so structurally.
+    See :func:`open_apps.task_apps.task_apps`, shared with the MCP server's
+    ``list_tasks``. Both apps of a ``NavigateToAppTask`` count: the run has
+    to serve both.
     """
-    raw = (
-        OmegaConf.to_container(task_cfg, resolve=False)
-        if OmegaConf.is_config(task_cfg)
-        else task_cfg
-    )
-    apps: set[str] = set()
-
-    def visit(node: Any) -> None:
-        if not isinstance(node, dict):
-            return
-        kind = str(node.get("_target_", "")).rsplit(".", 1)[-1]
-        apps.update(TASK_CLASS_APPS.get(kind, ()))
-        if kind == "NavigateToAppTask":
-            for key in ("source_app", "target_app"):
-                app = node.get(key)
-                if app:
-                    apps.add(NAV_APP_NAMES.get(app, app))
-        for sub in node.get("subtasks") or []:
-            visit(sub)
-
-    visit(raw)
-    if task_needs_onlineshop(raw):
-        apps.add("onlineshop")
-    return sorted(apps - _NOT_A_TASK_APP)
+    return task_apps(task_cfg)
 
 
 # ---------------------------------------------------------------------------

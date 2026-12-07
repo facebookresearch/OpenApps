@@ -86,8 +86,9 @@ def onlineshop_is_served(apps_cfg) -> bool:
 def task_needs_onlineshop(task_cfg) -> bool:
     """Whether a task config refers to the shop anywhere.
 
-    Matches the app key (``target_app: onlineshop``, a ``/onlineshop`` URL) and
-    the state key rewards read (``online_shop``). Deliberately broad: a false
+    Matches the app key (``target_app: onlineshop``, a ``/onlineshop`` URL),
+    the state key rewards read (``online_shop``), and the classes that check
+    out in the shop (``BuyWithCardTask``), anywhere in a composite. Deliberately broad: a false
     positive costs one clear error at launch, a false negative costs a whole
     agent run spent looking for an app that is not there.
     """
@@ -99,4 +100,14 @@ def task_needs_onlineshop(task_cfg) -> bool:
         else task_cfg
     )
     text = repr(container)
-    return "onlineshop" in text or "online_shop" in text
+    if "onlineshop" in text or "online_shop" in text:
+        return True
+    # A purchase task names neither -- only a SKU and a card -- but checks out
+    # in the shop. Imported here: open_apps.task_apps imports this module.
+    from open_apps.task_apps import TASK_CLASS_APPS
+
+    return any(
+        f".{cls}'" in text
+        for cls, apps in TASK_CLASS_APPS.items()
+        if "onlineshop" in apps
+    )
