@@ -840,7 +840,7 @@ def trash_window(dialog=None):
             Thead(Tr(Th(cfg().columns.name), Th(u.where_label, cls="is-kind"), Th(u.deleted_label, cls="is-date"),
                      Th(u.remaining_label), Th(Span(u.actions_label, cls="sr-only")))),
             Tbody(*rows),
-            cls="fs-table",
+            cls="fs-table is-trash",
         )
     else:
         body = P(u.trash_empty, cls="fs-empty")
