@@ -341,6 +341,11 @@ styles = Style("""
     .fs-days { font-variant-numeric: tabular-nums; }
     .fs-days.is-soon { color: var(--color-danger); font-weight: 600; }
     .fs-row-actions { display: flex; justify-content: flex-end; gap: calc(var(--space) * 0.5); }
+    /* The bin has no column widths to resize, and an even split clipped its
+       actions ("Wiederherstellen" in German). Its columns fit their content;
+       the name takes what is left and truncates (max-width: 0 lets it). */
+    .fs-table.is-trash { table-layout: auto; }
+    .fs-table.is-trash td:first-child { width: 100%; max-width: 0; }
 
     /* Dialogs. */
     .fs-dialog article { width: min(28rem, 92vw); }
