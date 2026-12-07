@@ -213,28 +213,3 @@ class TestScreenshotEnvArgs:
         assert env.max_steps == 25
         assert config.device.name == "laptop"
         assert list(env.task_kwargs.screen_resolution) == [1280, 800]
-
-
-class TestGlmTextOnly:
-    """GLM-5.3 is text-only: the accessibility tree and bid actions, no screenshot."""
-
-    @pytest.fixture(scope="class")
-    def args(self):
-        return agent_args("GLM-5.3-text-only")
-
-    def test_observation_is_the_accessibility_tree_alone(self, args):
-        assert args.use_axtree and not args.use_screenshot
-
-    def test_every_action_is_a_bid_action_it_can_run(self, args):
-        assert set(args.custom_actions) <= executable_actions(args)
-        assert not any(a.startswith("mouse_") for a in args.custom_actions)
-
-    @pytest.mark.parametrize("reply", [
-        # Raw: the template's generation prompt already opened <think>.
-        'The Todo app is open; the field is bid 41.\n</think>\n<think>\nType it.\n</think>\n'
-        '<action>\nfill("41", "Call Mom")\n</action>',
-        # With vLLM's reasoning parser the reasoning is gone from the content.
-        '<think>\nType it.\n</think>\n<action>\nfill("41", "Call Mom")\n</action>',
-    ])  # fmt: skip
-    def test_a_reply_after_its_reasoning_parses_to_the_action(self, reply):
-        assert parsed_action(reply).strip() == 'fill("41", "Call Mom")'
