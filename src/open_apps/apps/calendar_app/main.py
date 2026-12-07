@@ -481,6 +481,7 @@ def set_environment(config):
     # init logo title container
     logo_title_container = create_logo_header(
         app_config=config.start_page.apps.calendar,
+        apps_config=config,
         base_url="/calendar",
         current_file_path=__file__
     )

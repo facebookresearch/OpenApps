@@ -87,6 +87,7 @@ def set_environment(config):
     app.htmlkw = {"lang": html_lang(language_of(config.files))}
     logo_title_container = create_logo_header(
         app_config=config.start_page.apps.files,
+        apps_config=config,
         base_url="/files",
         current_file_path=__file__,
     )
