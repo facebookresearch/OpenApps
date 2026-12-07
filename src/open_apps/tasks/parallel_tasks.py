@@ -2,7 +2,7 @@
 
 from abc import ABC, abstractmethod
 from copy import deepcopy
-from typing import Any, List, Mapping, Sequence, Union
+from typing import List, Sequence, Union
 from omegaconf import DictConfig, OmegaConf, open_dict
 from itertools import product
 import hydra
@@ -16,14 +16,6 @@ ALL_TASKS = "all"
 #: freeze_recording_dir pins the common recordings path before fan-out.
 #: Other inherited interpolations stay unresolved until their job uses them.
 INHERITED_KEYS = ("logs_dir", "databases_dir", "record_video_dir")
-
-
-def task_app_overrides(tasks: Mapping[str, Any], task_name: str) -> list[str]:
-    """The overrides a task's own entry asks its runs to be composed with
-    (``app_overrides``, e.g. ``["apps/language=german"]``), or none."""
-    entry = tasks.get(task_name)
-    overrides = entry.get("app_overrides") if entry is not None else None
-    return [str(override) for override in overrides or []]
 
 
 class ParallelTasksConfig(ABC):
@@ -98,10 +90,8 @@ class AppVariationParallelTasksConfig(ParallelTasksConfig):
         variation, rather than copied from the parent with only `apps`
         swapped in. Swapping a subtree drops every command-line override
         inside it: `apps.onlineshop.enable=True` reached the parent config
-        and silently vanished from every run. The variation comes after the
-        command line, so it wins over a command-line value for the same key,
-        and a task's own `app_overrides` (a language or layout its entry pins)
-        come last of all.
+        and silently vanished from every run. The variation comes last, so it
+        wins over a command-line value for the same key.
 
         Args:
             default_config: The parent config, as `@hydra.main` composed it.
@@ -118,15 +108,14 @@ class AppVariationParallelTasksConfig(ParallelTasksConfig):
         inherited = {key: raw[key] for key in INHERITED_KEYS if key in raw}
         configs = []
         for app_variation, task_name in product(self.app_variations, task_names):
-            pinned = task_app_overrides(default_config.tasks, task_name)
-            overrides = [*cli_overrides, *app_variation, *pinned, f"task_name={task_name}"]
+            overrides = [*cli_overrides, *app_variation, f"task_name={task_name}"]
             config = hydra.compose(config_name=config_name, overrides=overrides)
             with open_dict(config):
                 for key, value in inherited.items():
                     config[key] = value
                 config.task_name = task_name
                 # for logging, track app overrides
-                config.app_overrides = [*app_variation, *pinned]
+                config.app_overrides = app_variation
             configs.append(config)
         return self._repeated(configs)
 
@@ -149,24 +138,17 @@ class AppVariationParallelTasksConfig(ParallelTasksConfig):
             if agent_config is not None:
                 overrides.append(f"agent={agent_config}")
             parent = hydra.compose(config_name=config_name, overrides=overrides)
-            # One composition per distinct set of task-pinned overrides.
-            pinned_parents = {(): parent}
             task_names = self._resolve_task_names(parent)
             for task_name in task_names:
                 if task_name not in parent.tasks:
                     continue
                 found_tasks.add(task_name)
-                pinned = tuple(task_app_overrides(parent.tasks, task_name))
-                if pinned not in pinned_parents:
-                    pinned_parents[pinned] = hydra.compose(
-                        config_name=config_name, overrides=[*overrides, *pinned]
-                    )
-                config = deepcopy(pinned_parents[pinned])
+                config = deepcopy(parent)
                 with open_dict(config):
                     for key, value in inherited.items():
                         config[key] = value
                     config.task_name = task_name
-                    config.app_overrides = [*app_variation, *pinned]
+                    config.app_overrides = app_variation
                     config.task_config_name = task_config
                     config.agent_config_name = agent_config
                 configs.append(config)

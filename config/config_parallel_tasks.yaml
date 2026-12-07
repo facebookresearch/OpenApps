@@ -37,6 +37,10 @@ defaults:
   # (config/serve/vllm.yaml); none by default.
   - serve: null
   - _self_
+  # A named set of app variations (config/variations/), e.g.
+  # `variations=each_axis`. After _self_, so it replaces the ad-hoc
+  # app_variations below.
+  - variations: null
 
 # runs multiple tasks for each app variation in parallel
 parallel_tasks:

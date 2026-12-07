@@ -467,8 +467,9 @@ def test_a_group_only_the_sweep_config_names_builds(bench):
 
 
 #: Groups only config_parallel_tasks.yaml lists: they bind the sweep target alone.
-#: ``serve`` starts a model server beside a local sweep (config/serve/).
-SWEEP_ONLY = {"serve"}
+#: ``serve`` starts a model server beside a local sweep (config/serve/);
+#: ``variations`` names a set of app variations (config/variations/).
+SWEEP_ONLY = {"serve", "variations"}
 
 
 def test_groups_config_yaml_names_keep_every_target(bench, catalog):
