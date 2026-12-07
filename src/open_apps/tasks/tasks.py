@@ -966,11 +966,6 @@ class Task(ABC):
     # variation style). Keyword-only so subclasses can keep declaring
     # required positional fields without tripping dataclass field ordering.
     goal_style: Optional[str] = field(default=None, kw_only=True)
-    # Hydra overrides the parallel launcher composes this task's runs with,
-    # after the sweep's app variation, e.g. ["apps/language=german",
-    # "apps/todo/layout=kanban_board"]: a task set can spread its tasks over
-    # languages and layouts (config/tasks/default_tasks.yaml). Not read here.
-    app_overrides: Optional[list[str]] = field(default=None, kw_only=True)
 
     @abstractmethod
     def check_if_task_is_complete(
