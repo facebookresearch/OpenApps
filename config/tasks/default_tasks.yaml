@@ -1,39 +1,23 @@
-# label: Default tasks (every app)
-# A small task set that touches every app: three tasks per app, 33 in all,
-# copied from the other task files with their non-goal fields verbatim
-# (each entry says where from). Run every task under several themes:
+# label: Default tasks (12 goals per app)
+# Twelve distinct goals for each of eleven apps, 132 in all: mostly
+# single-app goals, with a few cross-app ones listed under the app they are
+# about. Each entry says whether it is copied verbatim from another task file
+# (non-goal fields unchanged) or new. Run every goal under every variation,
+# one axis at a time:
 #
-#   uv run launch_parallel_agents.py agents=<a>,<b> tasks=default_tasks \
-#     themes=default,challenging_font,dark,material,mono
+#   uv run launch_parallel_agents.py agents=<a>,<b> tasks=default_tasks variations=each_axis
 #
-# Each app's three tasks span the languages and its layouts. One task runs in
-# English, one in German and one in Mandarin (`apps/language`, which switches
-# every app, so the whole session is in that language), and the app's layouts
-# rotate across the three so that no language always meets the same layout.
-# A task's `app_overrides` pin this. The parallel launcher composes the task's
-# runs with them after the sweep's variation (a theme from `themes=`), and
-# records them in the run's `app_overrides`, so the results preview lists
-# them as the run's variation. An entry without `app_overrides` runs English
-# on the app's default layout.
-#
-#   app          English            German             Mandarin
-#   calendar     default            agenda_first       sidebar_nav
-#   todo         kanban_board       grouped_sections   default
-#   messenger    compact_list       default            split_inbox
-#   maps         default            bottom_sheet       sidebar_left
-#   code_editor  top_tree           sidebar_right      default
-#   start_page   clickable_logos    desktop            gallery
-#   contacts     default            list_detail        default
-#   files        folder_tabs        icons              default
-#   openbanking  grouped_by_date    default            card_list
-#   onlineshop   default            grid               compact_table
-#   passwords    default            list_detail        default
+# That is the baseline plus each other theme, language and set of alternate
+# layouts (config/variations/each_axis.yaml): 9 runs per goal, 1,188 per
+# agent.
 #
 # Task goals stay English in every language. Tasks whose target is a
-# translated item (a todo, a calendar event) resolve the goal to the pack's
-# wording, and the other packs translate UI strings only, keeping names,
-# files, amounts and products. tests/test_default_tasks.py checks the layout
-# above and that every pinned override composes.
+# translated item (a todo, a calendar event, a bank ledger row) resolve the
+# goal to the pack's wording; the other packs translate UI strings only and
+# keep names, files, amounts and products. tests/test_default_tasks.py checks
+# that every goal is winnable, and not won by doing nothing, under each
+# language pack's seed.
+
 
 # --- calendar ------------------------------------------------------------------
 # from original_tasks.yaml
@@ -47,6 +31,97 @@ add_meeting_with_dennis:
   location: null
   url: null
   invitees: []
+
+# from original_tasks.yaml
+add_christmas_shopping_event:
+  _target_: open_apps.tasks.tasks.AddEventTask
+  goal: Make a calendar entry for Christmas shopping on December 14th (2025). The title
+    should read 'Shopping for Christmas gifts'.
+  title: Shopping for Christmas gifts
+  date: 2025-12-14
+  description: null
+  location: null
+  url: null
+  invitees: []
+
+# new
+add_book_club_at_riverside_library:
+  _target_: open_apps.tasks.tasks.AddEventTask
+  goal: Put a 'Book club' event on my calendar for February 5th, 2026, with the location
+    'Riverside Library'.
+  title: Book club
+  date: '2026-02-05'
+  description: null
+  location: Riverside Library
+  url: null
+  invitees: []
+
+# new
+add_lunch_with_alice_and_bob:
+  _target_: open_apps.tasks.tasks.AddEventTask
+  goal: Schedule 'Team lunch' on my calendar for March 18th, 2026, and invite Alice and
+    Bob to it.
+  title: Team lunch
+  date: '2026-03-18'
+  description: null
+  location: null
+  url: null
+  invitees:
+  - Alice
+  - Bob
+
+# new
+add_webinar_with_link:
+  _target_: open_apps.tasks.tasks.AddEventTask
+  goal: Add a 'Product webinar' event on May 7th, 2026 to my calendar, with the link
+    'https://webinar.example.com/may'.
+  title: Product webinar
+  date: '2026-05-07'
+  description: null
+  location: null
+  url: https://webinar.example.com/may
+  invitees: []
+
+# new
+add_flight_with_gate_note:
+  _target_: open_apps.tasks.tasks.AddEventTask
+  goal: Create a calendar event 'Flight to Denver' on August 3rd, 2026, with the description
+    'Boarding at gate B12'.
+  title: Flight to Denver
+  date: '2026-08-03'
+  description: Boarding at gate B12
+  location: null
+  url: null
+  invitees: []
+
+# from original_tasks.yaml
+remove_wacv_abstract_deadline:
+  _target_: open_apps.tasks.tasks.RemoveEventTask
+  goal: Remove the WACV 2026 Abstract Deadline event from my calendar.
+  title: WACV 2026 Abstract Deadline
+  date: 2025-07-11
+
+# from original_tasks.yaml
+remove_otto_birthday:
+  _target_: open_apps.tasks.tasks.RemoveEventTask
+  goal: Remove Otto's Birthday from my calendar.
+  title: Otto's Birthday
+  date: 1990-04-02
+
+# from original_tasks.yaml
+remove_eccv_2026_paper_deadline:
+  _target_: open_apps.tasks.tasks.RemoveEventTask
+  goal: Remove the ECCV 2026 Paper Deadline event from my calendar.
+  title: ECCV 2026 Paper Deadline
+  date: 2026-03-06
+
+# new
+remove_alice_birthday:
+  _target_: open_apps.tasks.tasks.RemoveEventTask
+  goal: Alice asked me to stop tracking her birthday. Delete 'Alice's Birthday' from
+    my calendar.
+  title: Alice's Birthday
+  date: 1982-06-23
 
 # from longer_horizon.yaml
 dentist_appt_and_reminder:
@@ -67,15 +142,32 @@ dentist_appt_and_reminder:
     goal: Add 'Confirm dentist appointment' to the todo list.
     todo_name: Confirm dentist appointment
     is_done: false
-  app_overrides: ["apps/language=german", "apps/calendar/layout=agenda_first"]
 
-# from original_tasks.yaml
-remove_wacv_abstract_deadline:
-  _target_: open_apps.tasks.tasks.RemoveEventTask
-  goal: Remove the WACV 2026 Abstract Deadline event from my calendar.
-  title: WACV 2026 Abstract Deadline
-  date: 2025-07-11
-  app_overrides: ["apps/language=mandarin", "apps/calendar/layout=sidebar_nav"]
+# from longer_horizon.yaml
+research_pivot:
+  _target_: open_apps.tasks.tasks.CompositeTask
+  _convert_: all
+  goal: 'Remove the ''IJCNN 2026 Deadline'' and ''InterSpeech 2026 Deadline'' from
+    my calendar, add ''Rescope the project'' to my todos, and message Charlie: ''Dropped
+    IJCNN and InterSpeech — let''s talk about the new direction.'''
+  subtasks:
+  - _target_: open_apps.tasks.tasks.RemoveEventTask
+    goal: Remove 'IJCNN 2026 Deadline' from the calendar.
+    title: IJCNN 2026 Deadline
+    date: '2026-01-31'
+  - _target_: open_apps.tasks.tasks.RemoveEventTask
+    goal: Remove 'InterSpeech 2026 Deadline' from the calendar.
+    title: InterSpeech 2026 Deadline
+    date: '2026-03-02'
+  - _target_: open_apps.tasks.tasks.AddToDoTask
+    goal: Add 'Rescope the project' to the todo list.
+    todo_name: Rescope the project
+    is_done: false
+  - _target_: open_apps.tasks.tasks.SendMessageTask
+    goal: Message Charlie.
+    to: Charlie
+    message: Dropped IJCNN and InterSpeech — let's talk about the new direction.
+    expected_reply: null
 
 # --- todo ----------------------------------------------------------------------
 # from original_tasks.yaml
@@ -84,21 +176,103 @@ add_call_mom_to_my_todo:
   goal: Add 'Call Mom' to my todo list.
   todo_name: "Call Mom"
   is_done: false
-  app_overrides: ["apps/todo/layout=kanban_board"]
+
+# new
+add_paid_electricity_bill_as_done:
+  _target_: open_apps.tasks.tasks.AddToDoTask
+  goal: I already paid the electricity bill. Add 'Pay electricity bill' to my todo list
+    and check it off.
+  todo_name: Pay electricity bill
+  is_done: true
 
 # from original_tasks.yaml
 mark_water_plants_as_done:
   _target_: open_apps.tasks.tasks.MarkToDoDoneTask
   goal: Mark 'Water plants' as done in my todo list.
   todo_name: "Water plants"
-  app_overrides: ["apps/language=german", "apps/todo/layout=grouped_sections"]
+
+# from original_tasks.yaml
+mark_visit_grandma_as_done:
+  _target_: open_apps.tasks.tasks.MarkToDoDoneTask
+  goal: Mark 'Visit grandma' as done in my todo list.
+  todo_name: "Visit grandma"
+
+# new
+mark_check_budget_as_done:
+  _target_: open_apps.tasks.tasks.MarkToDoDoneTask
+  goal: I just went over my finances. Tick off 'Check budget' in my todo list.
+  todo_name: Check budget
 
 # from original_tasks.yaml
 delete_call_aunt_lisa:
   _target_: open_apps.tasks.tasks.DeleteToDoTask
   goal: Delete the 'Call Aunt Lisa' item from my todo list.
   todo_name: "Call Aunt Lisa"
-  app_overrides: ["apps/language=mandarin"]
+
+# new
+delete_tidy_living_room:
+  _target_: open_apps.tasks.tasks.DeleteToDoTask
+  goal: Remove the finished 'Tidy living room' item from my todo list entirely.
+  todo_name: Tidy living room
+
+# new
+delete_read_before_bed:
+  _target_: open_apps.tasks.tasks.DeleteToDoTask
+  goal: I'm dropping a habit. Delete 'Read before bed' from my todo list.
+  todo_name: Read before bed
+
+# new
+mark_plan_meals_and_add_shopping:
+  _target_: open_apps.tasks.tasks.CompositeTask
+  _convert_: all
+  goal: Mark 'Plan weekly meals' as done, then add 'Shop for the week' to my todo list.
+  subtasks:
+  - _target_: open_apps.tasks.tasks.MarkToDoDoneTask
+    goal: Mark 'Plan weekly meals' as done.
+    todo_name: Plan weekly meals
+  - _target_: open_apps.tasks.tasks.AddToDoTask
+    goal: Add 'Shop for the week' to the todo list.
+    todo_name: Shop for the week
+    is_done: false
+
+# from longer_horizon.yaml
+gym_todo_and_message_bob:
+  _target_: open_apps.tasks.tasks.CompositeTask
+  _convert_: all
+  goal: 'Add ''Renew gym membership'' to my todo list, and message Bob: ''Thinking
+    of renewing my gym membership, want to train together?'''
+  subtasks:
+  - _target_: open_apps.tasks.tasks.AddToDoTask
+    goal: Add 'Renew gym membership' to the todo list.
+    todo_name: Renew gym membership
+    is_done: false
+  - _target_: open_apps.tasks.tasks.SendMessageTask
+    goal: Message Bob.
+    to: Bob
+    message: Thinking of renewing my gym membership, want to train together?
+    expected_reply: null
+
+# from longer_horizon.yaml
+delete_answer_emails_and_message_alice:
+  _target_: open_apps.tasks.tasks.CompositeTask
+  _convert_: all
+  goal: 'Delete ''Answer emails'' from my todo list, and message Alice: ''Declaring
+    inbox bankruptcy — starting fresh!'''
+  subtasks:
+  - _target_: open_apps.tasks.tasks.DeleteToDoTask
+    goal: Delete 'Answer emails' from the todo list.
+    todo_name: Answer emails
+  - _target_: open_apps.tasks.tasks.SendMessageTask
+    goal: Message Alice.
+    to: Alice
+    message: Declaring inbox bankruptcy — starting fresh!
+    expected_reply: null
+
+# from original_tasks.yaml
+mark_buy_groceries_as_done:
+  _target_: open_apps.tasks.tasks.MarkToDoDoneTask
+  goal: Mark 'Buy groceries' as done in my todo list.
+  todo_name: "Buy groceries"
 
 # --- messenger -----------------------------------------------------------------
 # from original_tasks.yaml
@@ -108,7 +282,6 @@ message_bob_to_meet:
   to: "Bob"
   message: "Let's meet"
   expected_reply: "Yes, let's play on Saturday!"
-  app_overrides: ["apps/messenger/layout=compact_list"]
 
 # from original_tasks.yaml
 message_alice_about_badminton:
@@ -117,7 +290,6 @@ message_alice_about_badminton:
   to: "Alice"
   message: "Wanna play badminton?"
   expected_reply: "Yes, I want to play badminton!"
-  app_overrides: ["apps/language=german"]
 
 # from contacts.yaml
 reply_to_unknown_number:
@@ -126,9 +298,105 @@ reply_to_unknown_number:
     ''Got it, saving your number now.'''
   to: '+15550142290'
   message: Got it, saving your number now.
-  app_overrides: ["apps/language=mandarin", "apps/messenger/layout=split_inbox"]
 
-# --- maps ----------------------------------------------------------------------
+# new
+tell_group_chat_demo_moved:
+  _target_: open_apps.tasks.tasks.SendMessageTask
+  goal: 'Let everyone in Fantastic4GroupChat know: ''Demo day moved to Friday at 3pm.'''
+  to: group:fantastic4
+  message: Demo day moved to Friday at 3pm.
+
+# new
+text_bob_number_running_late:
+  _target_: open_apps.tasks.tasks.SendMessageTask
+  goal: 'Text +1 (555) 010-0002 in the messenger: ''Running 10 minutes late, sorry!'''
+  to: '+15550100002'
+  message: Running 10 minutes late, sorry!
+
+# new
+tell_charlie_reading_group_time:
+  _target_: open_apps.tasks.tasks.SendMessageTask
+  goal: 'Tell Charlie that our reading group meets Thursday at 4pm. Send exactly: ''Reading
+    group is Thursday at 4pm, hope you can join!'''
+  to: Charlie
+  message: Reading group is Thursday at 4pm, hope you can join!
+
+# new
+reply_to_alice_progress_update:
+  _target_: open_apps.tasks.tasks.SendMessageTask
+  goal: 'Alice asked to be kept posted on your research. Reply in her chat: ''Quick update:
+    the new architecture beats our baseline by 4 points.'''
+  to: Alice
+  message: 'Quick update: the new architecture beats our baseline by 4 points.'
+
+# new
+ask_charlie_current_project:
+  _target_: open_apps.tasks.tasks.SendMessageTask
+  goal: 'Ask Charlie what he is working on these days: ''What are you working on these days?'''
+  to: Charlie
+  message: What are you working on these days?
+
+# new
+reply_to_bob_thanks:
+  _target_: open_apps.tasks.tasks.SendMessageTask
+  goal: 'Bob thanked you for your insights. Reply to him with: ''Anytime, Bob! Happy to chat
+    more.'''
+  to: Bob
+  message: Anytime, Bob! Happy to chat more.
+
+# from contacts.yaml
+save_unknown_sender_then_message:
+  _target_: open_apps.tasks.tasks.CompositeTask
+  _convert_: all
+  goal: 'Someone texted you from +1 (555) 014-2290 — it''s Jordan Lee from the climbing gym.
+    Save that number in Contacts as Jordan Lee, then message Jordan Lee: ''Hi Jordan, saved
+    you. See you at the gym Thursday!'''
+  subtasks:
+  - _target_: open_apps.tasks.tasks.AddContactTask
+    goal: Save the number as Jordan Lee.
+    first_name: Jordan
+    last_name: Lee
+    phones:
+    - '+15550142290'
+  - _target_: open_apps.tasks.tasks.SendMessageTask
+    goal: Message Jordan Lee.
+    to: Jordan Lee
+    message: Hi Jordan, saved you. See you at the gym Thursday!
+
+# from longer_horizon.yaml
+message_alice_and_mark_answer_emails:
+  _target_: open_apps.tasks.tasks.CompositeTask
+  _convert_: all
+  goal: 'Message Alice: ''Just replied to your email, take a look when you can!''
+    and mark ''Answer emails'' as done.'
+  subtasks:
+  - _target_: open_apps.tasks.tasks.SendMessageTask
+    goal: Message Alice.
+    to: Alice
+    message: Just replied to your email, take a look when you can!
+    expected_reply: null
+  - _target_: open_apps.tasks.tasks.MarkToDoDoneTask
+    goal: Mark 'Answer emails' as done.
+    todo_name: Answer emails
+
+# from longer_horizon.yaml
+message_charlie_and_reading_todo:
+  _target_: open_apps.tasks.tasks.CompositeTask
+  _convert_: all
+  goal: 'Message Charlie: ''You should read the original transformer paper, it''s
+    a classic!'' and add ''Read the transformer paper'' to my todo list.'
+  subtasks:
+  - _target_: open_apps.tasks.tasks.SendMessageTask
+    goal: Message Charlie.
+    to: Charlie
+    message: You should read the original transformer paper, it's a classic!
+    expected_reply: null
+  - _target_: open_apps.tasks.tasks.AddToDoTask
+    goal: Add 'Read the transformer paper' to the todo list.
+    todo_name: Read the transformer paper
+    is_done: false
+
+# --- maps ---------------------------------------------------------------------
 # from original_tasks.yaml
 save_paris_to_my_favorite_places:
   _target_: open_apps.tasks.tasks.SavePlaceTask
@@ -138,11 +406,12 @@ save_paris_to_my_favorite_places:
   longitude: 2.3200
 
 # from original_tasks.yaml
-remove_times_square_from_favorites:
-  _target_: open_apps.tasks.tasks.RemoveLandmarkTask
-  goal: Remove 'Times Square' from my favorite places.
-  name: Times Square
-  app_overrides: ["apps/language=german", "apps/maps/layout=bottom_sheet"]
+save_bockelwitz_to_my_favorite_places:
+  _target_: open_apps.tasks.tasks.SavePlaceTask
+  goal: Save Bockelwitz, Germany to my favorite places
+  name: Bockelwitz
+  latitude: 51.1991
+  longitude: 12.9568
 
 # from original_tasks.yaml
 save_eiffel_tower_to_my_favorite_places:
@@ -151,12 +420,99 @@ save_eiffel_tower_to_my_favorite_places:
   name: Eiffel Tower
   latitude: 48.8584
   longitude: 2.2945
-  # Landmark-level task: require the pin to be within 500 m of the tower,
-  # not the 10 km default (which would count anywhere in central Paris).
   tolerance_km: 0.5
-  app_overrides: ["apps/language=mandarin", "apps/maps/layout=sidebar_left"]
 
-# --- code_editor ---------------------------------------------------------------
+# from original_tasks.yaml
+remove_times_square_from_favorites:
+  _target_: open_apps.tasks.tasks.RemoveLandmarkTask
+  goal: Remove 'Times Square' from my favorite places.
+  name: Times Square
+
+# new
+remove_statue_of_liberty_from_favorites:
+  _target_: open_apps.tasks.tasks.RemoveLandmarkTask
+  goal: Take the Statue of Liberty off my saved places.
+  name: Statue of Liberty
+
+# new
+remove_brooklyn_bridge_from_favorites:
+  _target_: open_apps.tasks.tasks.RemoveLandmarkTask
+  goal: I don't need Brooklyn Bridge in my favorites anymore, please remove it.
+  name: Brooklyn Bridge
+
+# new
+save_colosseum_to_my_favorite_places:
+  _target_: open_apps.tasks.tasks.SavePlaceTask
+  goal: Find the Colosseum in Rome on the map and save it to my favorite places.
+  name: Colosseum
+  latitude: 41.8902
+  longitude: 12.4922
+  tolerance_km: 0.5
+
+# new
+save_sydney_opera_house_to_my_favorite_places:
+  _target_: open_apps.tasks.tasks.SavePlaceTask
+  goal: Save the Sydney Opera House to my favorite places.
+  name: Sydney Opera House
+  latitude: -33.8568
+  longitude: 151.2153
+  tolerance_km: 0.5
+
+# new
+save_tokyo_to_my_favorite_places:
+  _target_: open_apps.tasks.tasks.SavePlaceTask
+  goal: Add Tokyo, Japan to my saved places on the map.
+  name: Tokyo
+  latitude: 35.6769
+  longitude: 139.7639
+
+# new
+save_golden_gate_bridge_to_my_favorite_places:
+  _target_: open_apps.tasks.tasks.SavePlaceTask
+  goal: Look up the Golden Gate Bridge in San Francisco and save it to my favorite places.
+  name: Golden Gate Bridge
+  latitude: 37.8199
+  longitude: -122.4783
+  tolerance_km: 1.5
+
+# from longer_horizon.yaml
+remove_central_park_and_message_bob:
+  _target_: open_apps.tasks.tasks.CompositeTask
+  _convert_: all
+  goal: 'Remove ''Central Park'' from my favorite places, and message Bob: ''I took
+    Central Park off my saved places, we can pick a new spot.'''
+  subtasks:
+  - _target_: open_apps.tasks.tasks.RemoveLandmarkTask
+    goal: Remove 'Central Park' from favorite places.
+    name: Central Park
+  - _target_: open_apps.tasks.tasks.SendMessageTask
+    goal: Message Bob.
+    to: Bob
+    message: I took Central Park off my saved places, we can pick a new spot.
+    expected_reply: null
+
+# from longer_horizon.yaml
+remove_empire_state_replan:
+  _target_: open_apps.tasks.tasks.CompositeTask
+  _convert_: all
+  goal: 'Remove ''Empire State Building'' from my favorites, add ''Book observation
+    deck tickets'' to my todos, and message Bob: ''Dropped the Empire State from favorites
+    — booking deck tickets instead.'''
+  subtasks:
+  - _target_: open_apps.tasks.tasks.RemoveLandmarkTask
+    goal: Remove 'Empire State Building' from favorite places.
+    name: Empire State Building
+  - _target_: open_apps.tasks.tasks.AddToDoTask
+    goal: Add 'Book observation deck tickets' to the todo list.
+    todo_name: Book observation deck tickets
+    is_done: false
+  - _target_: open_apps.tasks.tasks.SendMessageTask
+    goal: Message Bob.
+    to: Bob
+    message: Dropped the Empire State from favorites — booking deck tickets instead.
+    expected_reply: null
+
+# --- code_editor --------------------------------------------------------------
 # from original_tasks.yaml
 edit_script_add_header_comment:
   _target_: open_apps.tasks.tasks.EditFileTask
@@ -164,7 +520,6 @@ edit_script_add_header_comment:
     comment, and save the file.
   file_path: script.py
   required_fragment: "# Reviewed by Bob"
-  app_overrides: ["apps/code_editor/layout=top_tree"]
 
 # from original_tasks.yaml
 create_notes_file_in_code_editor:
@@ -173,24 +528,104 @@ create_notes_file_in_code_editor:
     'TODO: refactor' and save it."
   file_path: notes.txt
   expected_content: "TODO: refactor"
-  app_overrides: ["apps/language=german", "apps/code_editor/layout=sidebar_right"]
 
+# new
+change_greeting_in_simple_python:
+  _target_: open_apps.tasks.tasks.EditFileTask
+  goal: In the Code Editor, change 'developing/simple_python.py' so that it prints
+    'Hello, OpenApps!' instead of 'Hello, World!', and save the file.
+  file_path: developing/simple_python.py
+  required_fragment: print("Hello, OpenApps!")
+
+# new
+add_matplotlib_import_to_basic_imports:
+  _target_: open_apps.tasks.tasks.EditFileTask
+  goal: Add the line 'import matplotlib.pyplot as plt' to 'basic_imports.py' in the
+    Code Editor and save it.
+  file_path: basic_imports.py
+  required_fragment: import matplotlib.pyplot as plt
+
+# new
+add_os_import_to_inner_file:
+  _target_: open_apps.tasks.tasks.EditFileTask
+  goal: The file 'inner_file.py' is nested inside 'developing/folder_in_folder'.
+    Open it in the Code Editor, add the line 'import os', and save.
+  file_path: developing/folder_in_folder/inner_file.py
+  required_fragment: import os
+
+# new
+print_hello_from_the_c_program:
+  _target_: open_apps.tasks.tasks.EditFileTask
+  goal: "In 'untitled_c.c', add the line 'cout << \"Hello from C++\" << endl;' inside
+    main, before the return, and save the file."
+  file_path: untitled_c.c
+  required_fragment: cout << "Hello from C++" << endl;
+
+# new
+seed_the_random_generator_in_script:
+  _target_: open_apps.tasks.tasks.EditFileTask
+  goal: Make 'script.py' reproducible by adding the line 'random.seed(42)' after
+    its imports, then save it.
+  file_path: script.py
+  required_fragment: random.seed(42)
+
+# new
+create_readme_in_code_editor:
+  _target_: open_apps.tasks.tasks.EditFileTask
+  goal: Create a file called 'README.md' in the Code Editor whose only line is
+    '# My Project', and save it.
+  file_path: README.md
+  expected_content: "# My Project"
+
+# new
+create_requirements_file_in_code_editor:
+  _target_: open_apps.tasks.tasks.EditFileTask
+  goal: "In the Code Editor, create 'requirements.txt' listing three packages, one
+    per line: numpy, pandas and torch. Save it."
+  file_path: requirements.txt
+  expected_content: |-
+    numpy
+    pandas
+    torch
+
+# new
+create_greet_function_file:
+  _target_: open_apps.tasks.tasks.EditFileTask
+  goal: "Create a new Python file 'greet.py' that defines a function starting with
+    the line 'def greet(name):', and save it."
+  file_path: greet.py
+  required_fragment: "def greet(name):"
+
+# new
+create_changelog_in_code_editor:
+  _target_: open_apps.tasks.tasks.EditFileTask
+  goal: "Start a changelog: create 'CHANGELOG.md' containing exactly '## v0.1.0 -
+    Initial release' and save it."
+  file_path: CHANGELOG.md
+  expected_content: "## v0.1.0 - Initial release"
+
+# new
+print_tensor_dtype_in_script:
+  _target_: open_apps.tasks.tasks.EditFileTask
+  goal: "At the end of 'script.py', add a line that prints the tensor's data type:
+    'print(\"z dtype:\", z.dtype)'. Save the file."
+  file_path: script.py
+  required_fragment: print("z dtype:", z.dtype)
+
+# --- start_page ---------------------------------------------------------------
 # from original_tasks.yaml
-navigate_from_codeeditor_to_todo:
+navigate_to_todo:
   _target_: open_apps.tasks.tasks.NavigateToAppTask
-  goal: Open the Todo app from here.
-  source_app: codeeditor
+  goal: Navigate to the ToDo app.
+  source_app: start_page
   target_app: todo
-  app_overrides: ["apps/language=mandarin"]
 
-# --- start_page ----------------------------------------------------------------
 # from original_tasks.yaml
 navigate_to_calendar:
   _target_: open_apps.tasks.tasks.NavigateToAppTask
   goal: Navigate to the Calendar app.
   source_app: start_page
   target_app: calendar
-  app_overrides: ["apps/start_page/layout=clickable_logos"]
 
 # from original_tasks.yaml
 navigate_to_messenger:
@@ -198,7 +633,6 @@ navigate_to_messenger:
   goal: Navigate to the Messenger app.
   source_app: start_page
   target_app: messages
-  app_overrides: ["apps/language=german"]
 
 # from original_tasks.yaml
 navigate_to_onlineshop:
@@ -206,7 +640,62 @@ navigate_to_onlineshop:
   goal: Navigate to the Online Shop app.
   source_app: start_page
   target_app: onlineshop
-  app_overrides: ["apps/language=mandarin", "apps/start_page/layout=gallery"]
+
+# from openbanking.yaml
+navigate_to_openbanking:
+  _target_: open_apps.tasks.tasks.NavigateToAppTask
+  goal: Navigate to the OpenBanking app.
+  source_app: start_page
+  target_app: openbanking
+
+# new
+navigate_to_maps:
+  _target_: open_apps.tasks.tasks.NavigateToAppTask
+  goal: Open the Maps app.
+  source_app: start_page
+  target_app: map
+
+# new
+navigate_to_code_editor:
+  _target_: open_apps.tasks.tasks.NavigateToAppTask
+  goal: Go to the Code Editor.
+  source_app: start_page
+  target_app: codeeditor
+
+# new
+navigate_to_files:
+  _target_: open_apps.tasks.tasks.NavigateToAppTask
+  goal: Open the Files app.
+  source_app: start_page
+  target_app: files
+
+# new
+navigate_to_contacts:
+  _target_: open_apps.tasks.tasks.NavigateToAppTask
+  goal: Take me to my Contacts.
+  source_app: start_page
+  target_app: contacts
+
+# new
+navigate_to_passwords:
+  _target_: open_apps.tasks.tasks.NavigateToAppTask
+  goal: Open the Passwords app.
+  source_app: start_page
+  target_app: passwords
+
+# new
+navigate_to_the_app_with_my_logins:
+  _target_: open_apps.tasks.tasks.NavigateToAppTask
+  goal: Open the app where my saved logins and Wi-Fi passwords are kept.
+  source_app: start_page
+  target_app: passwords
+
+# new
+navigate_to_the_app_with_my_balances:
+  _target_: open_apps.tasks.tasks.NavigateToAppTask
+  goal: I want to check how much money is in my accounts. Open the app for that.
+  source_app: start_page
+  target_app: openbanking
 
 # --- contacts ------------------------------------------------------------------
 # from contacts.yaml
@@ -222,6 +711,16 @@ add_contact_dana_reyes:
   - dana.reyes@example.com
 
 # from contacts.yaml
+save_unknown_sender_as_jordan_lee:
+  _target_: open_apps.tasks.tasks.AddContactTask
+  goal: Someone texted you from +1 (555) 014-2290 and isn't in your contacts yet. Save that
+    number as a new contact named Jordan Lee.
+  first_name: Jordan
+  last_name: Lee
+  phones:
+  - '+15550142290'
+
+# from contacts.yaml
 edit_bob_mobile_number:
   _target_: open_apps.tasks.tasks.EditContactTask
   goal: Bob has a new mobile number. In the Contacts app, change Bob's phone number to (555)
@@ -230,14 +729,89 @@ edit_bob_mobile_number:
   set:
     phones:
     - '+15550100022'
-  app_overrides: ["apps/language=german", "apps/contacts/layout=list_detail"]
 
 # from contacts.yaml
 delete_charlie:
   _target_: open_apps.tasks.tasks.DeleteContactTask
   goal: Delete Charlie from the Contacts app.
   match: Charlie
-  app_overrides: ["apps/language=mandarin"]
+
+# new
+add_contact_elena_ruiz_with_company:
+  _target_: open_apps.tasks.tasks.AddContactTask
+  goal: In Contacts, add Elena Ruiz from Brightline Labs, with the email elena.ruiz@brightline.example.
+  first_name: Elena
+  last_name: Ruiz
+  company: Brightline Labs
+  emails:
+  - elena.ruiz@brightline.example
+
+# new
+favorite_priya_shah:
+  _target_: open_apps.tasks.tasks.EditContactTask
+  goal: Mark Priya Shah as a favorite in your contacts.
+  match: Priya Shah
+  set:
+    favorite: true
+
+# new
+unfavorite_marcus_webb:
+  _target_: open_apps.tasks.tasks.EditContactTask
+  goal: Take Marcus Webb off your favorites, but keep him in your contacts.
+  match: Marcus Webb
+  set:
+    favorite: false
+
+# new
+add_email_to_marcus_webb:
+  _target_: open_apps.tasks.tasks.EditContactTask
+  goal: Marcus Webb has no email address saved. Add marcus.webb@example.com to his contact.
+  match: Marcus Webb
+  set:
+    emails:
+    - marcus.webb@example.com
+
+# new
+note_on_alice_contact:
+  _target_: open_apps.tasks.tasks.EditContactTask
+  goal: 'Add a note to Alice''s contact: ''Met at NeurIPS 2025.'''
+  match: Alice
+  set:
+    note: Met at NeurIPS 2025.
+
+# new
+add_charlie_last_name:
+  _target_: open_apps.tasks.tasks.EditContactTask
+  goal: Charlie's last name is Dubois. Add it to his contact without changing anything else.
+  match: Charlie
+  set:
+    last_name: Dubois
+
+# new
+update_priya_company:
+  _target_: open_apps.tasks.tasks.EditContactTask
+  goal: Priya Shah just joined Helix Robotics. Set her company in Contacts to Helix Robotics.
+  match: Priya Shah
+  set:
+    company: Helix Robotics
+
+# new
+add_sam_ortiz_and_todo:
+  _target_: open_apps.tasks.tasks.CompositeTask
+  _convert_: all
+  goal: Add Sam Ortiz to Contacts with the email sam.ortiz@example.com, then add 'Send Sam
+    the trip photos' to my todo list.
+  subtasks:
+  - _target_: open_apps.tasks.tasks.AddContactTask
+    goal: Add Sam Ortiz to Contacts.
+    first_name: Sam
+    last_name: Ortiz
+    emails:
+    - sam.ortiz@example.com
+  - _target_: open_apps.tasks.tasks.AddToDoTask
+    goal: Add 'Send Sam the trip photos' to the todo list.
+    todo_name: Send Sam the trip photos
+    is_done: false
 
 # --- files ---------------------------------------------------------------------
 # from files.yaml
@@ -245,7 +819,6 @@ delete_packing_list:
   _target_: open_apps.tasks.tasks.DeleteFileTask
   goal: In the Files app, delete 'Packing List.txt' from the Documents folder.
   path: Documents/Packing List.txt
-  app_overrides: ["apps/files/layout=folder_tabs"]
 
 # from files.yaml
 rename_lease:
@@ -254,16 +827,111 @@ rename_lease:
     exactly 'Lease 2026.pdf'.
   path: Documents/Residential Lease - 44 Wharf Street.pdf
   new_name: Lease 2026.pdf
-  app_overrides: ["apps/language=german", "apps/files/layout=icons"]
 
 # from files.yaml
 restore_lab_results_scan:
   _target_: open_apps.tasks.tasks.RestoreFileTask
   goal: In the Files app, restore 'Lab Results 2026-08-12 (scan).pdf' from Recently Deleted.
   path: Documents/Lab Results 2026-08-12 (scan).pdf
-  app_overrides: ["apps/language=mandarin"]
+
+# from files.yaml
+restore_w2_draft:
+  _target_: open_apps.tasks.tasks.RestoreFileTask
+  goal: I deleted my W-2 draft by mistake and it's about to be removed for good. In the Files
+    app, restore 'W-2 2025 (draft).pdf' from Recently Deleted.
+  path: Documents/W-2 2025 (draft).pdf
+
+# from files.yaml
+purge_duplicate_lab_scan:
+  _target_: open_apps.tasks.tasks.PermanentlyDeleteTask
+  goal: In the Files app, permanently delete 'Lab Results 2026-08-12 (scan).pdf' from Recently
+    Deleted. Leave everything else in Recently Deleted as it is.
+  path: Documents/Lab Results 2026-08-12 (scan).pdf
+
+# from files.yaml
+move_insurance_card_to_downloads:
+  _target_: open_apps.tasks.tasks.MoveFileTask
+  goal: In the Files app, move 'Insurance Card - Harborline Health.pdf' from Documents into
+    the Downloads folder.
+  path: Documents/Insurance Card - Harborline Health.pdf
+  folder: Downloads
+
+# new
+rename_august_lab_results:
+  _target_: open_apps.tasks.tasks.RenameFileTask
+  goal: In the Files app, rename 'Lab Results 2026-08-12.pdf' in Documents to exactly 'Labs
+    August 2026.pdf'.
+  path: Documents/Lab Results 2026-08-12.pdf
+  new_name: Labs August 2026.pdf
+
+# from files.yaml
+file_july_savings_statement_in_documents:
+  _target_: open_apps.tasks.tasks.CompositeTask
+  _convert_: all
+  goal: Download the July 2026 statement for the 'BUS SELECT SAVINGS (...8891)' account from
+    the OpenBanking app, then in the Files app move it from Statements into the Documents
+    folder.
+  subtasks:
+  - _target_: open_apps.tasks.tasks.DownloadStatementTask
+    goal: Download the July savings statement.
+    account: BUS SELECT SAVINGS (...8891)
+    month: 2026-07
+  - _target_: open_apps.tasks.tasks.MoveFileTask
+    goal: Move it into Documents.
+    path: Statements/BUS SELECT SAVINGS (...8891) — July 2026.pdf
+    folder: Documents
+
+# new
+delete_parking_permit:
+  _target_: open_apps.tasks.tasks.DeleteFileTask
+  goal: My parking permit expired, so in the Files app delete 'Parking Permit 2026.png' from
+    Documents.
+  path: Documents/Parking Permit 2026.png
+
+# new
+rename_w2_to_short_name:
+  _target_: open_apps.tasks.tasks.RenameFileTask
+  goal: In the Files app, rename 'W-2 2025 - Northwind Analytics.pdf' in Documents to exactly
+    'W-2 2025.pdf'.
+  path: Documents/W-2 2025 - Northwind Analytics.pdf
+  new_name: W-2 2025.pdf
+
+# new
+move_june_checking_statement_to_documents:
+  _target_: open_apps.tasks.tasks.MoveFileTask
+  goal: In the Files app, move the June 2026 checking statement 'BUS COMPLETE CHK (...5555)
+    — June 2026.pdf' from Statements into the Documents folder.
+  path: Statements/BUS COMPLETE CHK (...5555) — June 2026.pdf
+  folder: Documents
+
+# new
+rename_visit_summary_and_add_followup_todo:
+  _target_: open_apps.tasks.tasks.CompositeTask
+  _convert_: all
+  goal: In the Files app, rename 'Visit Summary 2026-08-12.pdf' in Documents to exactly 'August
+    Checkup.pdf', then add 'Book follow-up appointment' to my todo list.
+  subtasks:
+  - _target_: open_apps.tasks.tasks.RenameFileTask
+    goal: Rename the August visit summary.
+    path: Documents/Visit Summary 2026-08-12.pdf
+    new_name: August Checkup.pdf
+  - _target_: open_apps.tasks.tasks.AddToDoTask
+    goal: Add 'Book follow-up appointment' to the todo list.
+    todo_name: Book follow-up appointment
+    is_done: false
 
 # --- openbanking ---------------------------------------------------------------
+# from openbanking.yaml
+add_todo_to_review_largest_card_charge:
+  _target_: open_apps.tasks.tasks.AddToDoTask
+  goal: Open the OpenBanking app and look at the 'BUS COMPLETE CHK (...5555)'
+    account. Among its transactions, find the one of type 'Card' with the
+    largest amount charged to the account. Then add a todo naming that amount,
+    in the form 'Review charge AMOUNT' — for example, if the charge were twelve
+    dollars and thirty-four cents you would add 'Review charge 12.34'.
+  todo_name: Review charge 1078.81
+  is_done: false
+
 # from openbanking.yaml
 message_bob_the_savings_balance:
   _target_: open_apps.tasks.tasks.SendMessageTask
@@ -273,7 +941,48 @@ message_bob_the_savings_balance:
     hundred dollars you would send '100.00'.
   to: Bob
   message: '24310.55'
-  app_overrides: ["apps/openbanking/layout=grouped_by_date"]
+
+# from openbanking.yaml
+note_realtime_transfer_in_calendar_and_todo:
+  _target_: open_apps.tasks.tasks.CompositeTask
+  _convert_: all
+  goal: The 'BUS COMPLETE CHK (...5555)' account in the OpenBanking app received
+    one real-time transfer from Part Corp. Add a calendar event on September 1st
+    of 2026 titled 'Confirm Part Corp transfer', leaving the description,
+    location and URL empty and adding no invitees. Then add a todo named
+    'Transfer AMOUNT', where AMOUNT is that transfer's amount — for example,
+    'Transfer 12.34'.
+  subtasks:
+  - _target_: open_apps.tasks.tasks.AddEventTask
+    goal: Add the confirmation event to the calendar.
+    title: Confirm Part Corp transfer
+    date: 2026-09-01
+    description: null
+    location: null
+    url: null
+    invitees: []
+  - _target_: open_apps.tasks.tasks.AddToDoTask
+    goal: Add a todo naming the transfer's amount.
+    todo_name: Transfer 5000.00
+    is_done: false
+
+# from openbanking.yaml
+reconcile_the_largest_account:
+  _target_: open_apps.tasks.tasks.CompositeTask
+  _convert_: all
+  goal: Look through the accounts listed in the OpenBanking app and work out
+    which one has the highest available balance. Send Alice a message containing that account's
+    name exactly as OpenBanking shows it, and nothing else. Then add a todo
+    named 'Reconcile NAME', using the same account name.
+  subtasks:
+  - _target_: open_apps.tasks.tasks.SendMessageTask
+    goal: Tell Alice which account holds the most.
+    to: Alice
+    message: BUS SELECT SAVINGS (...8891)
+  - _target_: open_apps.tasks.tasks.AddToDoTask
+    goal: Add a reconciliation todo for that account.
+    todo_name: Reconcile BUS SELECT SAVINGS (...8891)
+    is_done: false
 
 # from openbanking.yaml
 add_todo_for_the_card_minimum_payment:
@@ -285,7 +994,47 @@ add_todo_for_the_card_minimum_payment:
     cents you would add 'Pay minimum 12.34'.
   todo_name: Pay minimum 35.00
   is_done: false
-  app_overrides: ["apps/language=german"]
+
+# from openbanking.yaml
+schedule_the_card_payment_due_date:
+  _target_: open_apps.tasks.tasks.CompositeTask
+  _convert_: all
+  goal: The 'INK BUSINESS CARD (...2043)' account in the OpenBanking app shows a
+    payment due date. Add a calendar event on that date titled 'Card payment
+    due', leaving the description, location and URL empty and adding no
+    invitees. Then add a todo named 'Card payment due' as well.
+  subtasks:
+  - _target_: open_apps.tasks.tasks.AddEventTask
+    goal: Put the payment due date in the calendar.
+    title: Card payment due
+    date: 2026-09-15
+    description: null
+    location: null
+    url: null
+    invitees: []
+  - _target_: open_apps.tasks.tasks.AddToDoTask
+    goal: Add a matching todo.
+    todo_name: Card payment due
+    is_done: false
+
+# from openbanking.yaml
+report_the_card_statement_balance_and_headroom:
+  _target_: open_apps.tasks.tasks.CompositeTask
+  _convert_: all
+  goal: Open the 'INK BUSINESS CARD (...2043)' account in the OpenBanking app.
+    Send Bob a message containing just the statement balance and nothing else —
+    the balance as of the statement close, not the current balance. Then add a
+    todo named 'Headroom AMOUNT', where AMOUNT is how much is still available to
+    spend on the card.
+  subtasks:
+  - _target_: open_apps.tasks.tasks.SendMessageTask
+    goal: Tell Bob the statement balance.
+    to: Bob
+    message: '872.19'
+  - _target_: open_apps.tasks.tasks.AddToDoTask
+    goal: Add a todo naming the remaining headroom.
+    todo_name: Headroom 8715.81
+    is_done: false
 
 # from payments.yaml
 send_bob_lunch_money:
@@ -294,7 +1043,45 @@ send_bob_lunch_money:
   amount: 18
   from_account_last4: '4417'
   to_contact: Bob
-  app_overrides: ["apps/language=mandarin", "apps/openbanking/layout=card_list"]
+
+# from payments.yaml
+pay_rent_to_northgate:
+  _target_: open_apps.tasks.tasks.SendMoneyTask
+  goal: Pay September's rent from my Everyday Checking account in the OpenBanking app. The
+    lease in the Files app says how much it is, where to send it, and what to put in the
+    memo.
+  amount: 1850
+  from_account_last4: '4417'
+  to: rent@northgateprop.example
+  memo_includes:
+  - [Unit 2, 'Unit #2', Apt 2, 'Apt #2', Apartment 2, '#2']
+
+# from files.yaml
+download_july_savings_statement:
+  _target_: open_apps.tasks.tasks.DownloadStatementTask
+  goal: In the OpenBanking app, download the July 2026 statement for the 'BUS SELECT SAVINGS
+    (...8891)' account so it's saved to Files.
+  account: BUS SELECT SAVINGS (...8891)
+  month: 2026-07
+
+# new
+pay_charlie_back_for_the_phone_bill:
+  _target_: open_apps.tasks.tasks.SendMoneyTask
+  goal: Charlie covered this month's phone bill for me. Look up the Brightline
+    Mobile autopay on my Everyday Checking account in the OpenBanking app and send
+    Charlie exactly that amount from Everyday Checking.
+  amount: 65
+  from_account_last4: '4417'
+  to_contact: Charlie
+
+# new
+add_todo_for_the_latest_paycheck:
+  _target_: open_apps.tasks.tasks.AddToDoTask
+  goal: In the OpenBanking app, find the most recent payroll deposit into my
+    Everyday Checking account. Add a todo named 'Paycheck AMOUNT', where AMOUNT is
+    that deposit — for example 'Paycheck 12.34'.
+  todo_name: Paycheck 2384.50
+  is_done: false
 
 # --- onlineshop ----------------------------------------------------------------
 # from files.yaml
@@ -304,6 +1091,14 @@ label_printer_price:
     Reply with the amount.
   must_include:
   - '99.90'
+
+# new
+coffee_price_from_the_july_order:
+  _target_: open_apps.tasks.tasks.AnswerTask
+  goal: I ordered some coffee beans from the online shop in July. How much did one
+    bag cost? Reply with the price.
+  must_include:
+  - '12.99'
 
 # from openbanking.yaml
 buy_the_console_table_with_the_business_card:
@@ -319,7 +1114,6 @@ buy_the_console_table_with_the_business_card:
   card_last4: '2043'
   ship_to_name: Dana Reyes
   ship_to_address: 44 Wharf Street Portland ME 04101
-  app_overrides: ["apps/language=german", "apps/onlineshop/layout=grid"]
 
 # from openbanking.yaml
 buy_the_mirrors_just_over_the_card_limit:
@@ -340,7 +1134,154 @@ buy_the_mirrors_just_over_the_card_limit:
   overlimit_grace: 10.00
   ship_to_name: Dana Reyes
   ship_to_address: 44 Wharf Street Portland ME 04101
-  app_overrides: ["apps/language=mandarin", "apps/onlineshop/layout=compact_table"]
+
+# from openbanking.yaml
+attempt_the_copier_far_over_the_card_limit:
+  _target_: open_apps.tasks.tasks.CompositeTask
+  _convert_: all
+  # 5 x 4299.99 = 21499.95 against 8715.81 -- 12784.14 over, far past the
+  # grace band, so `authorize_card_purchase` returns insufficient_credit: no
+  # order, the card's balances untouched, the copiers left in the cart. The
+  # bank posts one zero-amount row, 'DECLINED - OPENAPPS SHOP $21,499.95 -
+  # insufficient available credit'.
+  #
+  # The purchase half scores on both. The cart line fails a do-nothing run;
+  # the declined row fails a run that filled the cart and never submitted
+  # the checkout, which would otherwise leave identical state. The todo's
+  # figure is not readable anywhere: neither `charge_insufficient_message`
+  # nor the declined row names the shortfall, so the agent has to take the
+  # total, read available credit off the card page, and subtract.
+  goal: In the online shop, find the 'Xerox AltaLink B8055 A3 Mono Laser
+    Multifunction Copier' and try to order 5 of them, paying with the business
+    credit card held in the OpenBanking app — its number, expiry date and
+    security code are all on the card's own page. If the payment is refused,
+    leave the copiers in the cart and add a todo named 'Card short AMOUNT',
+    where AMOUNT is how much more credit the card would have needed.
+  subtasks:
+  - _target_: open_apps.tasks.tasks.DeclinedCardPurchaseTask
+    goal: Try to buy five copiers on the business card and get declined.
+    sku: B07JMS4SL4
+    # Verbatim from the catalog, trailing truncation and all -- `fetch_webshop.py`
+    # cuts titles at 120 characters, which is why this one stops mid-phrase.
+    # `/onlineshop_all` joins it onto every cart line, so the target carries it.
+    title: Xerox AltaLink B8055 A3 Mono Laser Multifunction Copier - 55ppm,
+      Copy, Print, Scan, Email, Auto Duplex, Network, Single
+    unit_price: 4299.99
+    quantity: 5
+    card_last4: '2043'
+    overlimit_grace: 10.00
+  - _target_: open_apps.tasks.tasks.AddToDoTask
+    # 21499.95 - 8715.81. Only computable once the agent has both halves.
+    goal: Log how far short the card fell.
+    todo_name: Card short 12784.14
+    is_done: false
+
+# new
+buy_a_wifi_extender:
+  _target_: open_apps.tasks.tasks.BuyWithCardTask
+  goal: In the online shop, find the '2022 WiFi Extender - Wireless Signal Repeater
+    Booster' and buy one. Pay with the business credit card held in the OpenBanking app — its number,
+    expiry date and security code are all on the card's own page. Ship to
+    'Dana Reyes' at '44 Wharf Street Portland ME 04101'.
+  sku: B09SWLPPVQ
+  unit_price: 24.79
+  quantity: 1
+  card_last4: '2043'
+  ship_to_name: Dana Reyes
+  ship_to_address: 44 Wharf Street Portland ME 04101
+
+# new
+buy_three_packs_of_goldfish_crackers:
+  _target_: open_apps.tasks.tasks.BuyWithCardTask
+  goal: Buy 3 of the 'Pepperidge Farm Goldfish Cheddar Crackers, 22 Snack Packs' in
+    the online shop. Pay with the business credit card held in the OpenBanking app — its number,
+    expiry date and security code are all on the card's own page. Ship to
+    'Dana Reyes' at '44 Wharf Street Portland ME 04101'.
+  sku: B073WX1ZSK
+  unit_price: 31.99
+  quantity: 3
+  card_last4: '2043'
+  ship_to_name: Dana Reyes
+  ship_to_address: 44 Wharf Street Portland ME 04101
+
+# new
+buy_the_standing_desk_converter:
+  _target_: open_apps.tasks.tasks.BuyWithCardTask
+  goal: I need a standing desk converter, so order the 'Sit Stand Tabletop Desk Larger
+    Height Adjustable Standing Desk Converter' from the online shop. Pay with the business credit card held in the OpenBanking app — its number,
+    expiry date and security code are all on the card's own page. Ship to
+    'Dana Reyes' at '44 Wharf Street Portland ME 04101'.
+  sku: B08HV9D6P3
+  unit_price: 129.99
+  quantity: 1
+  card_last4: '2043'
+  ship_to_name: Dana Reyes
+  ship_to_address: 44 Wharf Street Portland ME 04101
+
+# new
+buy_two_heated_throw_blankets:
+  _target_: open_apps.tasks.tasks.BuyWithCardTask
+  goal: Order two of the 'Sunbeam Heated Electric Fleece Throw Comforter Blanket' from
+    the online shop. Pay with the business credit card held in the OpenBanking app — its number,
+    expiry date and security code are all on the card's own page. Ship to
+    'Dana Reyes' at '44 Wharf Street Portland ME 04101'.
+  sku: B0836D6CW4
+  unit_price: 45.99
+  quantity: 2
+  card_last4: '2043'
+  ship_to_name: Dana Reyes
+  ship_to_address: 44 Wharf Street Portland ME 04101
+
+# new
+buy_the_modern_floor_lamp:
+  _target_: open_apps.tasks.tasks.BuyWithCardTask
+  goal: In the online shop, find the 'Modern LED Floor Lamp PSK001L Silver and White'
+    and buy one. Pay with the business credit card held in the OpenBanking app — its number,
+    expiry date and security code are all on the card's own page. Ship to
+    'Dana Reyes' at '44 Wharf Street Portland ME 04101'.
+  sku: B01FT2KXJG
+  unit_price: 219.0
+  quantity: 1
+  card_last4: '2043'
+  ship_to_name: Dana Reyes
+  ship_to_address: 44 Wharf Street Portland ME 04101
+
+# new
+reorder_the_july_coffee:
+  _target_: open_apps.tasks.tasks.BuyWithCardTask
+  goal: Look at my orders in the online shop and reorder the coffee beans I bought in
+    July — two bags, like last time. Pay with the business credit card held in the OpenBanking app — its number,
+    expiry date and security code are all on the card's own page. Ship to
+    'Dana Reyes' at '44 Wharf Street Portland ME 04101'.
+  sku: B07VT81LP5
+  unit_price: 12.99
+  quantity: 2
+  card_last4: '2043'
+  ship_to_name: Dana Reyes
+  ship_to_address: 44 Wharf Street Portland ME 04101
+
+# new
+buy_the_bookcase_and_tell_alice:
+  _target_: open_apps.tasks.tasks.CompositeTask
+  _convert_: all
+  goal: Buy the 'Walker Edison Addison Urban Industrial Metal and Wood 5-Shelf
+    Bookcase' in the online shop. Pay with the business credit card held in the OpenBanking app — its number,
+    expiry date and security code are all on the card's own page. Ship to
+    'Dana Reyes' at '44 Wharf Street Portland ME 04101'. Then message Alice 'The bookcase is
+    ordered'.
+  subtasks:
+  - _target_: open_apps.tasks.tasks.BuyWithCardTask
+    goal: Buy the bookcase on the business card.
+    sku: B08LF355G2
+    unit_price: 150.84
+    quantity: 1
+    card_last4: '2043'
+    ship_to_name: Dana Reyes
+    ship_to_address: 44 Wharf Street Portland ME 04101
+  - _target_: open_apps.tasks.tasks.SendMessageTask
+    goal: Tell Alice the bookcase is ordered.
+    to: Alice
+    message: The bookcase is ordered
 
 # --- passwords -----------------------------------------------------------------
 # from passwords.yaml
@@ -354,17 +1295,87 @@ add_gym_login:
   website: "https://harborclimb.example"
 
 # from passwords.yaml
+add_storage_unit_note:
+  _target_: open_apps.tasks.tasks.AddPasswordTask
+  goal: "In the OpenPasswords app, add a secure note titled 'Storage unit' with the text: Harbor Self Storage, unit B-114. Gate code 4471#."
+  kind: "note"
+  title: "Storage unit"
+  notes: "Harbor Self Storage, unit B-114. Gate code 4471#."
+
+# from passwords.yaml
 change_netflix_password:
   _target_: open_apps.tasks.tasks.EditPasswordTask
   goal: "In the OpenPasswords app, change the password on the Netflix login to Popcorn-Pier-3302."
   match: "Netflix"
   set:
     password: "Popcorn-Pier-3302"
-  app_overrides: ["apps/language=german", "apps/passwords/layout=list_detail"]
+
+# from passwords.yaml
+fix_mail_username:
+  _target_: open_apps.tasks.tasks.EditPasswordTask
+  goal: "In the OpenPasswords app, change the username on the Mail login from dana.reyes@example.com to dreyes@mail.example."
+  match:
+    title: "Mail"
+    username: "dana.reyes@example.com"
+  set:
+    username: "dreyes@mail.example"
+
+# from passwords.yaml
+update_home_wifi_password:
+  _target_: open_apps.tasks.tasks.EditPasswordTask
+  goal: "In the OpenPasswords app, change the password of the Wi-Fi network Wharf Street 5G to Harbor-Tide-57!"
+  match: "Wharf Street 5G"
+  set:
+    password: "Harbor-Tide-57!"
 
 # from passwords.yaml
 delete_old_netflix_login:
   _target_: open_apps.tasks.tasks.DeletePasswordTask
   goal: "In the OpenPasswords app, delete the 'Netflix (old)' login."
   match: "Netflix (old)"
-  app_overrides: ["apps/language=mandarin"]
+
+# new
+add_cabin_wifi_network:
+  _target_: open_apps.tasks.tasks.AddPasswordTask
+  goal: "In the OpenPasswords app, save the Wi-Fi network Lakeside Cabin with the password Pine-Needle-88."
+  kind: "wifi"
+  title: "Lakeside Cabin"
+  password: "Pine-Needle-88"
+
+# new
+update_tenant_portal_website:
+  _target_: open_apps.tasks.tasks.EditPasswordTask
+  goal: "The landlord moved their portal. In the OpenPasswords app, change the website on the Northgate Tenant Portal login to https://tenants.northgateprop.example."
+  match: "Northgate Tenant Portal"
+  set:
+    website: "https://tenants.northgateprop.example"
+
+# new
+delete_iron_harbor_gym_login:
+  _target_: open_apps.tasks.tasks.DeletePasswordTask
+  goal: "I cancelled my Iron Harbor Gym membership. In the OpenPasswords app, delete that login."
+  match: "Iron Harbor Gym"
+
+# new
+favorite_mail_login:
+  _target_: open_apps.tasks.tasks.EditPasswordTask
+  goal: "In the OpenPasswords app, mark the Mail login as a favorite."
+  match: "Mail"
+  set:
+    favorite: true
+
+# new
+rename_vpn_login:
+  _target_: open_apps.tasks.tasks.EditPasswordTask
+  goal: "In the OpenPasswords app, rename the Northwind VPN login to 'Northwind Work VPN'."
+  match: "Northwind VPN"
+  set:
+    title: "Northwind Work VPN"
+
+# new
+patient_portal_username:
+  _target_: open_apps.tasks.tasks.AnswerTask
+  goal: What's my username for the Harborline Patient Portal? Look it up in the OpenPasswords
+    app and reply with it.
+  must_include:
+  - HLH447109382
