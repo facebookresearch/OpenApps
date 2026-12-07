@@ -1,4 +1,4 @@
-"""Tests for native tool calling in `VLLMChatModel` (the DeepSeek config).
+"""Tests for native tool calling in `VLLMChatModel` (DeepSeek, GLM configs).
 
 With `tools` set, the request carries the computer_use schema as `tools=` and
 the server's --tool-call-parser returns `message.tool_calls`. The reply is
@@ -19,7 +19,7 @@ from hydra import compose, initialize
 from open_apps.agent.action_parsers.qwen3vl import Qwen3VLActionParser
 from open_apps.agent.vLLM_agent import render_tool_call_message, with_native_tools
 
-NATIVE_AGENTS = ["DeepSeek-V4.1-Flash-computer-use"]
+NATIVE_AGENTS = ["DeepSeek-V4.1-Flash-computer-use", "GLM-5.3-Flash-computer-use"]
 
 
 def tool_call(name: str, arguments: dict | str):
