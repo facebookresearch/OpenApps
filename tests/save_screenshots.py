@@ -170,6 +170,13 @@ def build_variation_overrides() -> dict[str, list[str]]:
     # per-app `appearance` groups.
     for theme in available_themes():
         variations[f"theme_{theme}"] = [f"apps/theme={theme}"]
+        # The theme in each translated session too (`apps/language` switches
+        # every app and the desktop shell): CJK glyphs and longer German
+        # labels are where a theme's font and spacing tokens give way.
+        for language in ("german", "mandarin"):
+            variations[f"theme_{theme}_{language}"] = [
+                f"apps/theme={theme}", f"apps/language={language}",
+            ]  # fmt: skip
     for name, overrides in LAYOUT_VARIATIONS.items():
         variations[name] = list(overrides)
     return variations
