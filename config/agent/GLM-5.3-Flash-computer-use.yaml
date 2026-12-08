@@ -1,15 +1,14 @@
 # label: GLM 5.3 Flash
-# Zhipu GLM-5.3-Flash (~310B MoE vision-language model, ~13B active; FP8
-# weights, ~310 GB) through its native tool-call API (see
-# native-tool-call-computer-use.yaml): screenshot-only computer use, the same
-# 5 actions on the 0-1000 grid GLM's vision models ground in. Its chat template
-# writes tool calls as <tool_call>name<arg_key>..</arg_key><arg_value>..</arg_value>,
-# which vLLM decodes with
-#   --enable-auto-tool-choice --tool-call-parser glm47 --reasoning-parser glm45
-# Four H200s per replica. The template opens every reply with a <think> block
-# at maximum reasoning effort (agent.reasoning_effort=low or high lowers it);
-# 16K tokens per step keeps a ~30-step episode inside the served context, as
-# for DeepSeek-V4.1-Flash.
+# GLM-5.3-Flash (321B MoE vision-language model, Glm5NextForConditionalGeneration,
+# FP8) through its native tool-call API (see native-tool-call-computer-use.yaml).
+# 328 GB of weights: one 8xH100 node per replica
+# (scripts/serve_vllm_multinode.sbatch --nodes=1, MAX_MODEL_LEN=65536) with
+#   --enable-auto-tool-choice --tool-call-parser glm47 --reasoning-parser glm47
+# GLM-5.3 writes the GLM-4.7 call grammar
+# (<tool_call>name<arg_key>k</arg_key><arg_value>v</arg_value></tool_call>).
+# Sampling follows the model card / generation_config (temperature 1.0; vLLM
+# applies its top_p 0.95 by default); reasoning effort stays at the default `max`
+# (agent.reasoning_effort=low or high lowers it).
 defaults:
 - native-tool-call-computer-use
 - _self_
@@ -18,4 +17,5 @@ model_pretty_name: GLM-5.3-Flash
 hostname: null
 host_name_updated_on: null
 client_type: vllm
+temperature: 1.0
 max_tokens: 16384
