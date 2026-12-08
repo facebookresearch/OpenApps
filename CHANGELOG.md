@@ -155,6 +155,10 @@ Contacts is pinned to every task's desktop, so scores are not comparable with
   Contacts, and the goal-variation sweep includes `apps/theme` like
   `config.yaml` does, so its runs may differ from earlier ones.
 - The todo "Add button" UI question's answer is the new-todo input row.
+- A sweep job whose web app port is taken before the server binds it retries
+  on a fresh port (up to 3 attempts) instead of failing. Two jobs on one node
+  could pick the same free port, and the second died with "address already
+  in use" before its episode started.
 - `mode=slurm_cluster` sweeps submit again. setuptools 82 removed
   `pkg_resources`, which submitit 1.5.3 imported when submitting, so every
   cluster sweep stopped with `ModuleNotFoundError` before submitting a job.
