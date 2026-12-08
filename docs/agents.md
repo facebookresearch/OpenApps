@@ -61,6 +61,11 @@ Here are some key flags you can configure in your agent's YAML file:
 - `use_thinking`: Enable chain-of-thought reasoning before actions
 - `use_concrete_example`: Include concrete examples in the prompt
 - `use_abstract_example`: Include abstract reasoning examples in the prompt
+- `reasoning_effort`: Sent as the request's `reasoning_effort` (`low`, `high`, ...). OpenAI and
+  Azure read it directly; vLLM passes it to the model's chat template, so the values that count
+  are the ones the template checks (GLM-5.3-Flash: `low` or `high`, anything else is max).
+  Unset, the request leaves it out. Native tool-call agents declare it, so
+  `agent.reasoning_effort=high` works; other agents need `+agent.reasoning_effort=high`.
 
 **Custom Prompts:**
 

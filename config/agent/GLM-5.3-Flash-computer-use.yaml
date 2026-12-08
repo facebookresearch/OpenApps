@@ -7,8 +7,9 @@
 # which vLLM decodes with
 #   --enable-auto-tool-choice --tool-call-parser glm47 --reasoning-parser glm45
 # Four H200s per replica. The template opens every reply with a <think> block
-# at maximum reasoning effort; 16K tokens per step keeps a ~30-step episode
-# inside the served context, as for DeepSeek-V4.1-Flash.
+# at maximum reasoning effort (agent.reasoning_effort=low or high lowers it);
+# 16K tokens per step keeps a ~30-step episode inside the served context, as
+# for DeepSeek-V4.1-Flash.
 defaults:
 - native-tool-call-computer-use
 - _self_

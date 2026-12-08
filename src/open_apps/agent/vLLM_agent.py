@@ -1,6 +1,7 @@
 # --- Standard Library Imports ---
 import dataclasses
 from dataclasses import asdict
+import functools
 import json
 import logging
 from pathlib import Path
@@ -50,6 +51,7 @@ class ModelArgs(BaseModelArgs):
     base_url: str = None
     tools: list = None
     tool_choice: str = "auto"
+    reasoning_effort: str = None
 
     def make_model(self) -> AbstractChatModel:
         logger.info(f"Creating Model with model_name: {self.model_name}")
@@ -90,6 +92,7 @@ class ModelArgs(BaseModelArgs):
                 client_args=client_args,
                 tools=self.tools,
                 tool_choice=self.tool_choice,
+                reasoning_effort=self.reasoning_effort,
             )
 
         elif self.client_type == "azure":
@@ -111,6 +114,7 @@ class ModelArgs(BaseModelArgs):
                 min_retry_wait_time=60,
                 client_class=client_class,
                 client_args=client_args,
+                reasoning_effort=self.reasoning_effort,
             )
         elif self.client_type == "aws":
             return BedrockChatModel(
@@ -140,6 +144,7 @@ class ModelArgs(BaseModelArgs):
                 min_retry_wait_time=60,
                 client_class=client_class,
                 client_args=client_args,
+                reasoning_effort=self.reasoning_effort,
             )
         else:
 
@@ -163,6 +168,7 @@ class VLLMChatModel(ChatModel):
         client_args=None,
         tools=None,
         tool_choice="auto",
+        reasoning_effort=None,
     ):
         super().__init__(
             model_name=model_name,
@@ -192,6 +198,14 @@ class VLLMChatModel(ChatModel):
         if self.tools:
             self.client.chat.completions.create = with_native_tools(
                 self.client.chat.completions.create, self.tools, self.tool_choice
+            )
+        # Sent as the request's `reasoning_effort`: OpenAI and Azure read it
+        # directly, and vLLM passes it to the chat template as the
+        # `reasoning_effort` variable (GLM-5.3: low/high, otherwise max).
+        self.reasoning_effort = reasoning_effort
+        if reasoning_effort:
+            self.client.chat.completions.create = functools.partial(
+                self.client.chat.completions.create, reasoning_effort=reasoning_effort
             )
 
 
@@ -316,6 +330,9 @@ class AgentArgs(AgentLabAgentArgs):
     # VLLMChatModel). None keeps the schema in the system prompt.
     tools: list = None
     tool_choice: str = "auto"
+    # Request reasoning_effort (none/minimal/low/medium/high/xhigh/max); None
+    # leaves the model's default. See VLLMChatModel.
+    reasoning_effort: str = None
 
     def make_flags(self) -> PromptFlags:
         return PromptFlags(
@@ -371,6 +388,7 @@ class AgentArgs(AgentLabAgentArgs):
             base_url=self.base_url,
             tools=self.tools,
             tool_choice=self.tool_choice,
+            reasoning_effort=self.reasoning_effort,
         )
 
     def make_agent(self) -> Agent:
