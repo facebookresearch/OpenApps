@@ -155,6 +155,10 @@ Contacts is pinned to every task's desktop, so scores are not comparable with
   Contacts, and the goal-variation sweep includes `apps/theme` like
   `config.yaml` does, so its runs may differ from earlier ones.
 - The todo "Add button" UI question's answer is the new-todo input row.
+- `mode=slurm_cluster` sweeps submit again. setuptools 82 removed
+  `pkg_resources`, which submitit 1.5.3 imported when submitting, so every
+  cluster sweep stopped with `ModuleNotFoundError` before submitting a job.
+  submitit is now 1.5.4.
 
 ## [2.0.0] - 2026-10-23
 
