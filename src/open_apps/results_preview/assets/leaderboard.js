@@ -15,6 +15,11 @@
  * comes from that document; nothing is computed here except sort order and
  * formatting.
  *
+ * Models still to come are faded TBA rows under the ranked ones: the
+ * document's (`--tba`, and agents a recorded sweep names) plus any added with
+ * the "Add model" control, which this browser keeps (localStorage, per tab).
+ * A TBA row goes once a model of that name has runs.
+ *
  * Framework-free and build-free: a shadow root with one stylesheet,
  * light/dark mirrored from <html class="dark">, and the view state (sort,
  * success format, token columns, open model and episode) in the URL hash so
@@ -98,6 +103,9 @@
 
   // Episodes listed before "Show all".
   const LIST_PAGE = 40;
+
+  // Where the "Add model" names are kept, per tab.
+  const TBA_KEY = "openapps-leaderboard:tba:";
 
   const DASH = "—";
 
@@ -232,6 +240,7 @@
       this.examples = "mistakes";
       this.episode = null;
       this.showAll = false;
+      this.adding = false; // the "Add model" form is open
     }
 
     /** Token columns start hidden when no run reported tokens. */
@@ -307,6 +316,61 @@
     findRow(id) {
       const tab = this.tab();
       return (tab && (tab.rows || []).find((r) => r.id === id)) || null;
+    }
+
+    // -- TBA rows -----------------------------------------------------------------
+
+    /** Names added in this browser for the open tab. Storage can be off
+     *  (private windows, some file:// pages): then they last until reload. */
+    addedNames() {
+      if (!this.added) this.added = {};
+      if (!has(this.added, this.suite)) {
+        let names = [];
+        try {
+          const raw = JSON.parse(localStorage.getItem(TBA_KEY + this.suite) || "[]");
+          if (Array.isArray(raw)) names = raw.filter((n) => typeof n === "string" && n.trim());
+        } catch (e) { /* no storage */ }
+        this.added[this.suite] = names;
+      }
+      return this.added[this.suite];
+    }
+
+    saveAdded(names) {
+      this.added[this.suite] = names;
+      try { localStorage.setItem(TBA_KEY + this.suite, JSON.stringify(names)); } catch (e) { /* no storage */ }
+    }
+
+    /** The open tab's TBA entries, [{name, source}], without the ones that now
+     *  have a row (by display name or agent config, ignoring case) or repeat. */
+    tbaRows(tab) {
+      const taken = new Set();
+      for (const row of tab.rows || []) {
+        [row.agent, row.id, ...(Array.isArray(row.aliases) ? row.aliases : [])]
+          .filter(Boolean).forEach((n) => taken.add(String(n).toLowerCase()));
+      }
+      const entries = [];
+      const add = (name, source) => {
+        const key = String(name).trim().toLowerCase();
+        if (!key || taken.has(key)) return;
+        taken.add(key);
+        entries.push({ name: String(name).trim(), source });
+      };
+      (Array.isArray(tab.tba) ? tab.tba : []).forEach((e) => e && add(e.name, e.source === "sweep" ? "sweep" : "listed"));
+      this.addedNames().forEach((n) => add(n, "here"));
+      return entries;
+    }
+
+    addModel(name) {
+      const clean = String(name || "").trim();
+      if (!clean) return;
+      const names = this.addedNames();
+      if (!names.some((n) => n.toLowerCase() === clean.toLowerCase())) this.saveAdded([...names, clean]);
+      this.update({ adding: true }, ".add-model input");
+    }
+
+    removeModel(name) {
+      this.saveAdded(this.addedNames().filter((n) => n.toLowerCase() !== name.toLowerCase()));
+      this.update({}, ".add-model summary");
     }
 
     // -- URL hash: #suite=align_v1&sort=steps_passed&dir=asc&fmt=float&tokens=off&model=<id>&by=theme&ex=successes&ep=3
@@ -481,8 +545,10 @@
 
     panel(tab, tabbed) {
       const rows = tab.rows || [];
+      const tba = this.tbaRows(tab);
       const bits = [
         `${rows.length} ${rows.length === 1 ? "model" : "models"}`,
+        tba.length ? `${tba.length} TBA` : null,
         isNum(tab.episodes) && tab.episodes ? `${int(tab.episodes)} episodes` : null,
         isNum(tab.tasks) && tab.tasks ? `${int(tab.tasks)} ${tab.tasks === 1 ? "task" : "tasks"}` : null,
         this.doc.generated_at ? `built ${String(this.doc.generated_at).slice(0, 10)}` : null,
@@ -491,7 +557,8 @@
         h("div", { class: "toolbar" },
           h("p", { class: "meta-line" }, h("span", { class: "suite-name", text: tab.suite || this.suite }), " ", bits.join(" · ")),
           rows.length ? this.controls() : null),
-        rows.length ? this.table(rows, tab) : this.empty(),
+        rows.length || tba.length ? this.table(rows, tab, tba) : this.empty(),
+        this.addModelForm(),
         this.sweeps(tab),
       );
     }
@@ -507,6 +574,27 @@
           this.commandBox(c.text),
         ]),
       );
+    }
+
+    /** A folded "Add model" form under the table: a name becomes a TBA row. */
+    addModelForm() {
+      const input = h("input", {
+        type: "text", name: "model", placeholder: "Model or agent config name",
+        "aria-label": "Model to add", autocomplete: "off", spellcheck: "false",
+      });
+      const form = h("form", {
+        class: "add-model-form",
+        onsubmit: (event) => {
+          event.preventDefault();
+          this.addModel(input.value);
+        },
+      }, input, h("button", { type: "submit", class: "copy", text: "Add" }));
+      const box = h("details", { class: "add-model", open: this.adding },
+        h("summary", { text: "+ Add model" }),
+        form,
+        h("p", { class: "muted small", text: "Listed as TBA until its runs are in. Kept in this browser only." }));
+      box.addEventListener("toggle", () => { this.adding = box.open; });
+      return box;
     }
 
     /** Success as % or 0-1, and the token columns on or off. */
@@ -540,7 +628,7 @@
       );
     }
 
-    table(rows, tab) {
+    table(rows, tab, tba = []) {
       const cols = this.columns();
       const sorted = sortRows(rows, this.sort.key, this.sort.dir);
       const col = COLUMNS.find((c) => c.key === this.sort.key) || COLUMNS[2];
@@ -550,7 +638,7 @@
             `${tab.suite || this.suite} leaderboard, sorted by ${col.label} ${this.sort.dir === "asc" ? "ascending" : "descending"}. ` +
             "Column headers are buttons that sort; model names open the model's page." }),
           h("thead", {}, h("tr", {}, cols.map((c) => this.th(c)))),
-          h("tbody", {}, sorted.map((row) => this.tr(row, cols))),
+          h("tbody", {}, sorted.map((row) => this.tr(row, cols)), tba.map((e) => this.tbaTr(e, cols))),
         ),
       );
     }
@@ -584,6 +672,22 @@
           case "total": return this.totalCell(t, col);
           default: return h("td", { text: DASH });
         }
+      }));
+    }
+
+    /** A model with no finished runs yet: faded, unranked, not a link. */
+    tbaTr(entry, cols) {
+      const why = { sweep: "TBA · in a sweep, no finished runs yet", listed: "TBA", here: "TBA · added here" }[entry.source];
+      return h("tr", { class: "row tba", "data-tba": entry.name }, cols.map((col) => {
+        if (col.kind === "rank") return h("td", { class: "col-rank" }, h("span", { class: "rank", text: DASH }));
+        if (col.kind !== "agent") return h("td", { class: `num na col-${col.key}` }, srOnly("not run yet"));
+        return h("th", { scope: "row", class: "col-agent" },
+          h("span", { class: "agent-name", text: entry.name }),
+          entry.source === "here" ? h("button", {
+            type: "button", class: "tba-remove", title: "Remove", "aria-label": `Remove ${entry.name}`,
+            onclick: () => this.removeModel(entry.name),
+          }, "×") : null,
+          h("span", { class: "agent-sub", text: why }));
       }));
     }
 

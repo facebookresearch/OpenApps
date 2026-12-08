@@ -28,7 +28,7 @@ import threading
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Optional
+from typing import Optional, Sequence
 
 from open_apps.results_preview.document import document
 from open_apps.results_preview.halftone import tile_png
@@ -173,9 +173,14 @@ class Page:
     construction, so the served page, its saved HTML and its PDF match.
     ``background_seed=None`` draws a new texture each run."""
 
-    def __init__(self, results: Results, background_seed: Optional[int] = None):
+    def __init__(
+        self,
+        results: Results,
+        background_seed: Optional[int] = None,
+        tba: Sequence[str] = (),
+    ):
         self.results = results
-        self.doc = document(results)
+        self.doc = document(results, tba)
         self._js = (ASSETS / "leaderboard.js").read_bytes()
         self._css = (ASSETS / "leaderboard.css").read_bytes() + PAGE_CSS.encode()
         self._tiles = {

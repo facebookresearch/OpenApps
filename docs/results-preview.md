@@ -26,8 +26,25 @@ Column headers sort; *Success* switches between a percentage and 0–1, and *Tok
 hides the token column (hidden when no run reported tokens). Under the table, *Sweep command*
 gives the `launch_parallel_agents.py` line each sweep was launched with, as typed (a key that
 looks secret, such as `agent.api_key`, is shown as `REDACTED`), with the runs and models it
-covers; runs from before sweeps recorded it, or from `launch_agent.py`, have none. Click a model
-for its page:
+covers; runs from before sweeps recorded it, or from `launch_agent.py`, have none.
+
+Models still to come are listed as faded *TBA* rows under the ranked ones, unranked and with no
+numbers, until a model of that name has finished runs. A name matches a model by its display
+name or its agent config, ignoring case. They come from three places:
+
+- Each agent a recorded sweep command names (`agents=` or `agent=`) that has no runs yet, such as
+  the second agent of a sweep whose jobs have not reached it.
+- `--tba NAME` on the command (comma-separated or repeatable). With `--tba`, the page is built
+  even when nothing has finished yet:
+
+    ```bash
+    uv run -m open_apps.results_preview /checkpoint/$USER/logs/open_apps --tba GLM-5.3-Flash-computer-use
+    ```
+
+- *+ Add model* under the table, folded until opened. The names you add are kept in that browser
+  (per tab, in its local storage), not in the file, and each has a × to remove it.
+
+Click a model for its page:
 
 - **Totals**: success, mistakes (scored episodes that failed their check), steps (total, mean on
   passed and failed episodes, median) and the mean tokens (in + out) per episode.

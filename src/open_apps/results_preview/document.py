@@ -16,6 +16,7 @@ sorts and formats.
 from __future__ import annotations
 
 import datetime as dt
+import shlex
 import statistics
 from collections import defaultdict
 from pathlib import Path
@@ -286,11 +287,20 @@ def _date(epoch: Optional[float]) -> Optional[str]:
     return dt.datetime.fromtimestamp(epoch, tz=dt.timezone.utc).strftime("%Y-%m-%d")
 
 
+def aliases(row: ModelRow) -> list[str]:
+    """The agent configs behind a row's runs (``agent=`` in a sweep), when
+    they differ from its display name: a TBA entry under either name is the
+    same model."""
+    names = {r.setup.agent_config for r in row.runs if r.setup is not None and r.setup.agent_config}
+    return sorted(n for n in names if n != row.label)
+
+
 def model_row(row: ModelRow) -> dict:
     lo, hi = row.ci or (None, None)
     return {
         "id": row.label,
         "agent": row.label,
+        "aliases": aliases(row),
         "org": None,
         "model": None,
         "rank": row.rank,
@@ -321,12 +331,51 @@ def sweep_commands(runs: Sequence[Run]) -> list[dict]:
     ]
 
 
+def swept_agents(command: str) -> list[str]:
+    """The agent configs a sweep command names (``agents=a,b`` or ``agent=a``)."""
+    try:
+        words = shlex.split(command)
+    except ValueError:
+        return []
+    names = []
+    for word in words:
+        key, sep, value = word.partition("=")
+        if sep and key in ("agents", "agent"):
+            names += [n.strip() for n in value.split(",") if n.strip()]
+    return names
+
+
+def tba(results: Results, extra: Sequence[str] = ()) -> list[dict]:
+    """Models with a row coming but no finished runs yet, shown faded under the
+    ranked ones: the ``extra`` names (``--tba``), then the agents a recorded
+    sweep names that have no row. A name matches a row by its display name or
+    agent config, ignoring case."""
+    known = set()
+    for row in results.rows:
+        known.add(row.label.lower())
+        known.update(a.lower() for a in aliases(row))
+    entries, seen = [], set()
+
+    def add(name: str, source: str) -> None:
+        key = name.lower()
+        if key not in known and key not in seen:
+            seen.add(key)
+            entries.append({"name": name, "source": source})
+
+    for name in extra:
+        add(name, "added")
+    for command in sweep_commands(results.runs):
+        for name in swept_agents(command["text"]):
+            add(name, "sweep")
+    return entries
+
+
 def tab_name(paths: Sequence[str]) -> str:
     names = [Path(p).resolve().name or str(p) for p in paths]
     return " + ".join(names) if names else "runs"
 
 
-def document(results: Results) -> dict:
+def document(results: Results, tba_names: Sequence[str] = ()) -> dict:
     name = tab_name(results.paths)
     return {
         "title": "OpenApps Leaderboard · local preview",
@@ -344,6 +393,7 @@ def document(results: Results) -> dict:
                 "tasks": len({r.task for r in results.runs if not r.errored}),
                 "rows": [model_row(r) for r in results.rows],
                 "commands": sweep_commands(results.runs),
+                "tba": tba(results, tba_names),
             }
         },
     }

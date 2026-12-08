@@ -829,3 +829,65 @@ def test_one_seed_task_seed_only_shows_where_an_older_run_pinned_it(tmp_path):
     old_runs = [R.read_run(old, R.read_config(old.parent / "config.yaml"), tmp_path)]
     old_setup = reproduce.setup_from_config(R.read_config(old.parent / "config.yaml"), old.parent / "config.yaml")
     assert old_setup.task_seed == "42" and old_runs[0].seed == "233"
+
+
+def test_tba_lists_named_and_swept_models_until_they_have_runs(tmp_path):
+    sweep = "uv run launch_parallel_agents.py agents=Model-A,Late-Model-computer-use tasks=default_tasks"
+    make_run(tmp_path / "s" / "0", agent="Model-A", extra={"sweep_command": sweep,
+             "agent_config_name": "Model-A-computer-use"})  # fmt: skip
+    results = R.collect([tmp_path])
+    (tab,) = D.document(results, ["Next-Model", "model-a", "next-model"])["suites"].values()
+    # Model-A has runs (its display name, any case); the sweep's other agent
+    # and the named model don't, each listed once.
+    assert tab["tba"] == [
+        {"name": "Next-Model", "source": "added"},
+        {"name": "Late-Model-computer-use", "source": "sweep"},
+    ]
+    # A row matches by its agent config too, and carries it for the page.
+    (row,) = tab["rows"]
+    assert row["aliases"] == ["Model-A-computer-use"]
+    (tab,) = D.document(results, ["MODEL-A-COMPUTER-USE"])["suites"].values()
+    assert [e["name"] for e in tab["tba"]] == ["Late-Model-computer-use"]
+
+
+def test_a_tba_model_leaves_the_list_once_its_runs_are_in(tmp_path):
+    sweep = "uv run launch_parallel_agents.py agent=Late-Model"
+    make_run(tmp_path / "s" / "0", agent="Model-A", extra={"sweep_command": sweep})
+    assert [e["name"] for e in rows_tba(tmp_path)] == ["Late-Model"]
+    make_run(tmp_path / "s" / "1", agent="Late-Model", extra={"sweep_command": sweep})
+    assert rows_tba(tmp_path) == []
+
+
+def rows_tba(path: Path) -> list[dict]:
+    (tab,) = D.document(R.collect([path]))["suites"].values()
+    return tab["tba"]
+
+
+def test_swept_agents_reads_agent_and_agents():
+    assert D.swept_agents("uv run x.py agents=A,B, tasks=t") == ["A", "B"]
+    assert D.swept_agents("uv run x.py 'agent=C' agent.hostname=auto") == ["C"]
+    assert D.swept_agents("unbalanced 'quote") == []
+
+
+def test_tba_alone_still_writes_a_page(tmp_path, capsys):
+    out = tmp_path / "board.html"
+    assert cli.main([str(tmp_path / "empty"), "--tba", "Model-X,Model-Y", "--tba", "Model-Z",
+                     "--out", str(out), "--background-seed", "0"]) == 0  # fmt: skip
+    (tab,) = page_doc(out.read_text())["suites"].values()
+    assert [e["name"] for e in tab["tba"]] == ["Model-X", "Model-Y", "Model-Z"]
+    assert "TBA (no finished runs yet): Model-X, Model-Y, Model-Z" in capsys.readouterr().out
+
+
+def test_the_page_fades_tba_rows_and_adds_models_from_a_folded_form():
+    js = (P.ASSETS / "leaderboard.js").read_text()
+    css = (P.ASSETS / "leaderboard.css").read_text()
+    # TBA rows come after the ranked ones, unranked and not links.
+    assert "sorted.map((row) => this.tr(row, cols)), tba.map((e) => this.tbaTr(e, cols))" in js
+    tba_tr = js[js.index("    tbaTr(entry, cols) {"):js.index("    agentCell(row) {")]
+    assert 'class: "row tba"' in tba_tr and "model-link" not in tba_tr
+    assert ".board tbody tr.tba > *" in css and "opacity" in css
+    # The form is folded, and what it adds is kept per tab in this browser.
+    assert 'h("details", { class: "add-model", open: this.adding }' in js
+    assert "localStorage.setItem(TBA_KEY + this.suite" in js
+    # A table with only TBA rows still shows.
+    assert "rows.length || tba.length ? this.table(rows, tab, tba)" in js

@@ -1284,3 +1284,74 @@ table.kv {
   font-size: 12.5px;
   color: var(--muted);
 }
+
+/* Models still to come: faded TBA rows under the ranked ones, and the folded
+   "Add model" form that adds them. */
+.board tbody tr.tba > * {
+  opacity: 0.45;
+}
+
+.board tbody tr.tba:hover > * {
+  background: none;
+}
+
+.tba .agent-name {
+  font-style: italic;
+}
+
+.tba-remove {
+  appearance: none;
+  font: inherit;
+  background: none;
+  border: 0;
+  color: var(--muted);
+  cursor: pointer;
+  margin-left: 6px;
+  padding: 0 4px;
+  border-radius: 6px;
+}
+
+.tba-remove:hover {
+  color: var(--ink);
+  background: var(--control-hover);
+}
+
+.add-model {
+  padding: 10px 20px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.add-model > summary {
+  cursor: pointer;
+  width: max-content;
+}
+
+.add-model > summary:hover {
+  color: var(--ink);
+}
+
+.add-model-form {
+  display: flex;
+  gap: 8px;
+  margin: 8px 0 4px;
+  max-width: 420px;
+}
+
+.add-model-form input {
+  flex: 1;
+  font: inherit;
+  font-size: 13px;
+  color: var(--ink);
+  background: var(--control);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 4px 10px;
+}
+
+@media print {
+  .add-model,
+  .tba-remove {
+    display: none;
+  }
+}

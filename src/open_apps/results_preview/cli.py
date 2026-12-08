@@ -137,6 +137,12 @@ def main(argv: Optional[list[str]] = None) -> int:
         help="only this task (glob ok, e.g. 'todo_*'; repeatable)",
     )  # fmt: skip
     parser.add_argument(
+        "--tba", action="append", default=[], metavar="NAME",
+        help="list a model that has no finished runs yet as a faded TBA row "
+        "(display or agent config name; comma-separated or repeatable). Agents "
+        "named in a recorded sweep command are listed without it",
+    )  # fmt: skip
+    parser.add_argument(
         "--out", type=Path, default=None, metavar="FILE",
         help="write the page to FILE (.html or .pdf) and exit instead of serving it",
     )  # fmt: skip
@@ -163,18 +169,23 @@ def main(argv: Optional[list[str]] = None) -> int:
             f"... and {len(results.skipped) - len(shown)} more skipped (-v lists them)",
             file=sys.stderr,
         )
-    if not results.rows:
+    tba = [n.strip() for arg in args.tba for n in arg.split(",") if n.strip()]
+    if not results.rows and not tba:
         print(no_runs(paths), file=sys.stderr)
         return 1
-    print(summary(results))
+    if results.rows:
+        print(summary(results))
     with Status() as status:
         status.step("Building the page")
-        page = Page(results, args.background_seed)
-        if args.out:
+        page = Page(results, args.background_seed, tba)
+    coming = [e["name"] for tab in page.doc["suites"].values() for e in tab["tba"]]
+    if coming:
+        print(f"TBA (no finished runs yet): {', '.join(coming)}")
+    if args.out:
+        with Status() as status:
             pdf = Path(args.out).suffix.lower() == ".pdf"
             status.step("Rendering the PDF with Chromium" if pdf else "Writing")
             out = page.write(args.out)
-    if args.out:
         print(f"wrote {out}")
         return 0
     serve(page, args.host, args.port, open_browser=not args.no_open)
