@@ -36,8 +36,13 @@ from open_apps.apps.start_page.main import app, initialize_routes_and_configure_
 
 @pytest.fixture(scope="module")
 def client(tmpdir_factory):
-    # App and DBs are process-wide singletons; reuse if already configured.
-    if codeeditor_main.current_dir is None:
+    # App and DBs are process-wide singletons; reuse them if the start page
+    # already serves the editor. Asked of the start page itself, not of
+    # ``codeeditor_main.current_dir``: a module that configures the editor
+    # app on its own (test_codeeditor_highlight) sets that without mounting
+    # the editor here, and every request below would then 404.
+    client = TestClient(app)
+    if client.get("/codeeditor/").status_code != 200:
         # A dedicated temp dir, not the shared base temp other modules seed into.
         logs_dir = str(tmpdir_factory.mktemp("test_codeeditor_theme"))
         with initialize(version_base=None, config_path="../config/"):
