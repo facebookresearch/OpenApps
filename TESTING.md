@@ -163,7 +163,7 @@ OPENAPPS_DEV_OVERRIDES="apps/theme=meta_dark apps/chrome=windows" ./scripts/dev.
 ## 12. Screenshot sweeps (visual regression)
 
 ```bash
-uv run python tests/save_screenshots.py                                   # default set vs reference_screenshots
+uv run python tests/save_screenshots.py --variation default theme_dark german layout_kanban_board   # the reference set
 uv run python tests/save_screenshots.py --headed --viewport 1280x800
 uv run python tests/save_screenshots.py --variation layout_calendar_agenda_first \
     layout_calendar_sidebar_nav layout_messenger_split_inbox layout_messenger_compact_list \
@@ -173,5 +173,19 @@ uv run python tests/save_screenshots.py --variation theme_meta theme_meta_dark t
     --route start_page todo calendar messages messages_thread maps codeeditor openbanking
 ```
 
-Output goes to `tests/generated_screenshots/`. Look at the images, not just the exit code:
-white-on-white text has gotten past every markup assertion before.
+Output goes to `tests/generated_screenshots/`, which is gitignored. Each capture is compared
+against `tests/reference_screenshots/<variation>/<route>.png`, the committed baselines:
+
+- `default`: every route.
+- `theme_dark` and `german`: eight representative routes (start page, todo, calendar, a
+  message thread, code editor, an account, the shop, files).
+- `layout_kanban_board`: todo.
+
+A capture with no reference is listed as "not in the reference set" and is not a failure.
+The exit code is 1 only on a mismatch, with a diff image under
+`tests/generated_screenshots/_diffs/`. When a change to the look is intended, copy the new PNG
+over its reference and commit it. `tests/test_reference_screenshots.py` checks that `default`
+covers every route and that every reference names a real route and variation.
+
+Look at the images, not just the exit code: white-on-white text has gotten past every markup
+assertion before.

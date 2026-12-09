@@ -2064,8 +2064,12 @@ def start_page_shell_weather(state, config, rng, **_):
 # Online Shop Category Page Templates
 #
 # These templates target the screenshots at
-#   tests/generated_screenshots/default/onlineshop_{electronics,fashion,home_kitchen}.png
-# captured by `tests/save_screenshots.py`. Each screenshot shows a search-results
+#   tests/reference_screenshots/default/onlineshop_{electronics,fashion,home_kitchen}.png
+# captured by `tests/save_screenshots.py`. STALE: these describe the shop before
+# its rewrite. Today's category page has no quoted-keyword heading, breadcrumb or
+# "Page X of N" indicator, prices are not blue, and there is no fashion or
+# home_kitchen route. Rewrite against onlineshop_electronics.png before use.
+# Each screenshot showed a search-results
 # page (the route a user lands on after clicking one of the homepage category
 # tiles), with the chrome below in view:
 #   - Top navbar: "OpenShop" brand on the left, "Orders" and "Cart (N)" on the right.

@@ -31,8 +31,12 @@ from open_apps.tasks.tasks import EditFileTask
 def client(tmpdir_factory):
     # The app and its databases are process-wide singletons, so running setup
     # again on top of a module that already configured them re-populates the
-    # shared DBs and raises. Reuse whatever is already wired up in that case.
-    if codeeditor_main.current_dir is None:
+    # shared DBs and raises. Reuse whatever is already wired up in that case --
+    # asked of the start page (does it serve the editor?), not of
+    # ``codeeditor_main.current_dir``, which a module configuring the editor
+    # app on its own (test_codeeditor_highlight) sets without mounting it here.
+    client = TestClient(app)
+    if client.get("/codeeditor/").status_code != 200:
         # A dedicated temp dir, not the shared base temp other modules seed into.
         logs_dir = str(tmpdir_factory.mktemp("test_codeeditor_save"))
         with initialize(version_base=None, config_path="../config/"):
