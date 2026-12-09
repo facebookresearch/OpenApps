@@ -5,8 +5,8 @@
 # --tool-call-parser decodes the model's native call format, and VLLMChatModel
 # renders the reply back to <tool_call> text for the qwen3vl action_parser (same
 # 5 actions, same 0-1000 coordinate space as Qwen3.6-VL-computer-use). Serve
-# with `--enable-auto-tool-choice --tool-call-parser <family>`. Inherited by
-# DeepSeek-V4.1-Flash-computer-use.yaml.
+# with `--enable-auto-tool-choice --tool-call-parser <family>` and support
+# for strict tool schemas. Inherited by DeepSeek-V4.1-Flash-computer-use.yaml.
 defaults:
 - Qwen3.6-VL-computer-use
 - _self_
@@ -17,6 +17,7 @@ tools:
 - type: function
   function:
     name: computer_use
+    strict: true
     description: |-
       Use a mouse and keyboard to interact with a computer.
       * The screen's resolution is 1000x1000.
@@ -39,6 +40,8 @@ tools:
         coordinate:
           type: array
           items: {type: integer}
+          minItems: 2
+          maxItems: 2
           description: (x, y) integer pixel coordinate from the top-left, in the 0-1000 screen space. Required by mouse_click / mouse_dblclick.
         content:
           type: string
@@ -46,6 +49,8 @@ tools:
         delta:
           type: array
           items: {type: integer}
+          minItems: 2
+          maxItems: 2
           description: "[delta_x, delta_y] scroll amounts in pixels (0-1000 screen space). Required by scroll."
 
 prompt_txt:
@@ -57,3 +62,4 @@ prompt_txt:
     Rules:
     - Use the action history to avoid repeating an action that didn't change the page. If your previous click did not move you toward the goal, choose a different target.
     - Coordinates are in a 0-1000 space over the screenshot, whatever its pixel size.
+    - Pass coordinate as a two-integer array [x, y] for clicks and double-clicks. Pass delta as a two-integer array [dx, dy] for scrolling.
