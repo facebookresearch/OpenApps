@@ -401,7 +401,7 @@ def todo_input_location(state, config, rng, **_):
 
 def todo_return_button_location(state, config, rng, **_):
     # Asks about the Add button, which sits at the end of the new-todo input
-    # row (the answer once hand-corrected in ui_questions.json, f728f65).
+    # row (the answer once hand-corrected in ui_questions.json, eb6f8f0).
     choices, correct_letter = _shuffle_choices(
         "Inside the new-todo input row",
         [
