@@ -13,7 +13,7 @@ and blur it with something else.
 | **Start page** | The page every episode opens on: the desktop shell with the dock, or the tile gallery, depending on its layout. | home, launcher (the launcher is something else) |
 | **Desktop shell** | The window chrome around every app: title bar, dock and desktop toolbar, configured by `config/apps/chrome/`. | frame, OS |
 | **State** | The JSON snapshot of every app's data (todos, events, threads, saved places, files, ...) read from each app's `/<app>_all` endpoint. What a task is scored on. | database, DB (the databases are where state is stored, not the state) |
-| **Seed** (data) | The data an app starts an episode with, from its content pack. | fixture, initial data |
+| **Seed data** | The data an app starts an episode with, from its content pack. | fixture, initial data, "seed" on its own (that is the random seed) |
 | **Handle** | How a person is reached: a phone number or an email address, in one canonical spelling across Contacts, Messenger and OpenBanking. | contact, number, address |
 
 ## Variation
@@ -65,7 +65,7 @@ and blur it with something else.
 | **Job** | One sweep entry: one task, one variation, one agent, with its own web app, databases and logs dir. Runs one episode (or `repeats` of them). | worker, shard |
 | **Run directory** | The `run-*` folder one sweep writes, holding a folder per job. | output dir |
 | **Repeat** | Running the same job again with the seed fixed, to measure the agent's run-to-run variance (`parallel_tasks.repeats`). | seed (a repeat keeps the seed) |
-| **Seed** (randomness) | The one integer that seeds Python's `random`, the app server and BrowserGym for a run. | |
+| **Seed** | The integer that makes a run's randomness reproducible: `seed=` (default 233), which the launcher passes to Python's `random`. Anything else that draws random numbers, such as NumPy or PyTorch, should be seeded from it too. BrowserGym's `task_seed` is a separate setting, unused because the apps are deterministic. | `task_seed` (a separate BrowserGym setting) |
 | **Mode** | Where a sweep runs: `mode=local` (this machine, `max_parallel` at a time) or `mode=slurm_cluster` (one SLURM job per sweep entry). | cluster, backend |
 
 ## Tooling
@@ -80,13 +80,13 @@ and blur it with something else.
 
 - A **sweep** is **tasks** × **variations** × **agents**; each combination is a **job**, and each job runs one **episode** per **repeat**.
 - A **task** belongs to a **task set**, has one **goal** (and maybe **goal variations**), and is scored by comparing **state** with its **target state**.
-- A **variation** sets any of: a **theme** (all apps), a **layout** per app, a **content pack** per app or a **language** (all apps), a **pop-up** and a **device**. Themes and layouts never change the **seed** data; content packs do.
+- A **variation** sets any of: a **theme** (all apps), a **layout** per app, a **content pack** per app or a **language** (all apps), a **pop-up** and a **device**. Themes and layouts never change the **seed data**; content packs do.
 - An **agent** is a model, an **observation** setup and an **action parser**; a **computer-use agent** observes screenshots only.
 
 ## Example dialogue
 
 > **Dev:** Gemma failed `mark_water_plants_as_done` in German. Is the task broken there?
-> **Maintainer:** Check the **content pack** first: the German **seed** names the todo *Pflanzen gießen*, and the **task** resolves its English **goal** to that, so the **target state** is still reachable. If it isn't, that's a task bug.
+> **Maintainer:** Check the **content pack** first: the German **seed data** names the todo *Pflanzen gießen*, and the **task** resolves its English **goal** to that, so the **target state** is still reachable. If it isn't, that's a task bug.
 > **Dev:** It is reachable. And dark mode?
 > **Maintainer:** A **theme** never changes the data, only the look, so the same **target state** applies. Compare the two **episodes**' screenshots.
 > **Dev:** Then it's the agent. I'll **repeat** the job before calling it.
@@ -94,7 +94,7 @@ and blur it with something else.
 ## Flagged ambiguities
 
 - **"Run"** has meant an episode, a job and a whole sweep. Say **episode**, **job** or **sweep**; *run directory* is the one fixed use.
-- **"Seed"** means both the starting data and the random seed. Say **seed data** when it's data.
+- **"Seed"** is the random seed. The data an app starts with is **seed data**, never "seed" on its own.
 - **"Model"** vs **agent**: the same model can be several agents (Gemma 4 31B with set-of-marks and with coordinates). Rank and report **agents**.
 - **"Suite"** and **"benchmark"** are not things on main; a set of tasks is a **task set**.
 - **"Variation"** is not **goal variation**: one changes the environment, the other the wording of a goal.
