@@ -677,6 +677,14 @@ class AgentLauncher(OpenAppsLauncher):
         except OSError:
             return False
 
+    def _reset_databases(self) -> None:
+        """Remove the job's databases dir, if it is inside its logs dir, so a
+        restarted web app seeds every app afresh."""
+        databases = Path(self.config.databases_dir).resolve()
+        logs = Path(self.config.logs_dir).resolve()
+        if databases != logs and logs in databases.parents and databases.is_dir():
+            shutil.rmtree(databases)
+
     def start_apps(self) -> subprocess.Popen:
         """Start the web app and wait until it serves, on a fresh port if the
         chosen one was taken in the meantime.
@@ -703,6 +711,10 @@ class AgentLauncher(OpenAppsLauncher):
                 self._release_webapp_handles()
                 if not taken or attempt == self.APP_START_ATTEMPTS:
                     raise
+                # The server seeds the job's databases before it binds, so the
+                # next attempt would insert the same rows again (UNIQUE
+                # constraint failed). Start it from an empty databases dir.
+                self._reset_databases()
                 self.web_app_port = self.pick_empty_port(start_port=self.web_app_port + 1)
                 self.web_app_url = f"http://{self.web_app_host}:{self.web_app_port}"
                 print(f"Port was taken before the web app bound it; retrying on {self.web_app_url}")

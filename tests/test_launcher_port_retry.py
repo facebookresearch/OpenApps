@@ -24,7 +24,9 @@ def _launcher(tmp_path, outcomes):
     "taken" (exits after a bind error), "crash" (exits, other error), "ok",
     "interrupt" (still starting when Ctrl-C arrives)."""
     launcher = object.__new__(AgentLauncher)
-    launcher.config = OmegaConf.create({"logs_dir": str(tmp_path), "use_wandb": False})
+    launcher.config = OmegaConf.create(
+        {"logs_dir": str(tmp_path), "databases_dir": str(tmp_path / "databases"), "use_wandb": False}
+    )
     launcher.web_app_host = "localhost"
     launcher.web_app_port = 14701
     launcher.web_app_url = "http://localhost:14701"
@@ -35,6 +37,13 @@ def _launcher(tmp_path, outcomes):
 
     def launch_apps_via_shell():
         outcome = next(plan)
+        # The real server seeds its databases before binding; a second seed
+        # into the same dir fails (UNIQUE constraint), as a leftover file shows.
+        seeded = tmp_path / "databases" / "todo.db"
+        if seeded.exists():
+            outcome = "crash"
+        seeded.parent.mkdir(exist_ok=True)
+        seeded.write_text("rows")
         started.append((outcome, launcher.web_app_port))
         log = tmp_path / "webapp.log"
         with open(log, "a") as fh:
@@ -103,3 +112,23 @@ def test_ctrl_c_while_starting_stops_the_web_app(tmp_path):
         launcher.start_apps()
     assert processes[0].poll() is not None
     assert launcher._webapp_log_fh is None
+
+
+def test_a_retry_starts_from_empty_databases(tmp_path):
+    # Without the reset, the second start finds the first one's rows and
+    # crashes, so this would raise instead of returning.
+    launcher, started = _launcher(tmp_path, ["taken", "ok"])
+    process = launcher.start_apps()
+    try:
+        assert [o for o, _ in started] == ["taken", "ok"]
+    finally:
+        launcher.cleanup(process)
+
+
+def test_the_databases_reset_stays_inside_the_logs_dir(tmp_path):
+    launcher, _ = _launcher(tmp_path / "job", [])
+    outside = tmp_path / "shared-databases"
+    outside.mkdir()
+    launcher.config.databases_dir = str(outside)
+    launcher._reset_databases()
+    assert outside.is_dir()
