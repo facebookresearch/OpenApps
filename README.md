@@ -21,6 +21,38 @@ Evaluate and train multimodal agents to use apps like humans do (by clicking, ty
 ✅ **Ground truth rewards**: task rewards are based on the underlying state and all app logic is transparent in Python
 
 
+## How it compares
+
+| | OpenApps | MiniWoB++ | WebShop | WebArena | OSWorld | AndroidWorld |
+| --- | :---: | :---: | :---: | :---: | :---: | :---: |
+| Runs on one CPU: no Docker, VM or emulator | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ |
+| Resets in seconds | ✅ | ✅ | ✅ | ❌ | ❌ | ➖ |
+| Rewards computed from app state | ✅ | ✅ | ✅ | ➖ | ✅ | ✅ |
+| Varies appearance, layout and language | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Tasks that span several apps | ✅ | ❌ | ❌ | ✅ | ✅ | ✅ |
+| App logic you can read and change | ✅ | ✅ | ✅ | ➖ | ❌ | ❌ |
+| Screenshot + pixel actions (computer use) | ✅ | ✅ | ➖ | ✅ | ✅ | ✅ |
+| Accessibility tree / DOM | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| MCP server included | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Real-world software | ❌ | ❌ | ❌ | ✅ | ✅ | ✅ |
+
+<sub>✅ built in · ➖ partly · ❌ not built in, as far as we know at the time of writing (corrections welcome).</sub>
+
+OpenApps trades realism for control: simpler apps than GitLab or LibreOffice, in exchange
+for measuring **reliability across thousands of versions of each app**, with rewards you can
+read in Python and resets in seconds. The same tasks and rewards are reachable three ways:
+
+- **Computer use:** screenshots in, pixel actions out (`mouse_click(375, 292)`), for native
+  computer-use models (`agent=GPT-5.5-computer-use`, `agent=UI-TARS-1.5-7B`).
+- **AXTree:** the accessibility tree in, element-id actions out (`click("42")`), the text-only
+  baseline for telling perception apart from reasoning (`agent=GPT-5.5-text-only`).
+- **MCP:** no harness. Any MCP client (Claude Code, Cursor, an RL trainer) drives the apps with
+  tool calls (`uv run python -m open_apps.mcp --app todo`).
+
+The full comparison, a SWOT analysis, and when to use each mode are in
+[docs/comparison.md](docs/comparison.md).
+
+
 ## Install
 
 1. Clone
