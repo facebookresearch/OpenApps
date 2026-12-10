@@ -98,6 +98,14 @@ def test_request_carries_tools_and_reply_is_flattened():
     )
     assert sent["tools"] == tools and sent["tool_choice"] == "required"
     assert "logprobs" not in sent, "vLLM rejects logprobs alongside tool_choice=required"
+    function = sent["tools"][0]["function"]
+    assert function["strict"] is True
+    properties = function["parameters"]["properties"]
+    for field in ("coordinate", "delta"):
+        schema = properties[field]
+        assert schema["type"] == "array"
+        assert schema["items"] == {"type": "integer"}
+        assert schema["minItems"] == schema["maxItems"] == 2
     assert '"action": "wait"' in completion.choices[0].message.content
 
 

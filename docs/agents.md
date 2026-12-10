@@ -38,6 +38,11 @@ To run a local model with [vLLM](https://docs.vllm.ai/en/latest/),
 uv run launch_agent.py agent=AGENT_CONFIG agent.hostname=VLLM_HOSTNAME
 ```
 
+The DeepSeek V4.1 Flash computer-use agent requires a vLLM server with the
+`deepseek_v41` tool-call parser and support for strict tool decoding. Its
+`computer_use` schema requires exactly two integers for click coordinates
+`[x, y]` and scroll deltas `[dx, dy]`.
+
 ## Configuring Your Policy
 
 Our agent policies are built on top of [AgentLab](https://github.com/ServiceNow/AgentLab). Our setup enables automatic configuration of your prompt with config flags.
