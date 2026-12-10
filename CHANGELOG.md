@@ -144,6 +144,13 @@ Contacts is pinned to every task's desktop, so scores are not comparable with
 - Messenger content packs moved to the handle-keyed `threads:` / `groups:`
   format. A pack still using the old name-keyed `chat_history` is refused at
   launch, with the new shape in the error.
+- **Git history rewritten without `tests/generated_screenshots/`**, the
+  `save_screenshots.py` output untracked in #144. Every commit SHA changed;
+  file contents are otherwise identical, short SHAs quoted in commit messages
+  were updated to match, and `v1.0-paper` points at its rewritten commit. A
+  fresh clone is about 40 MB instead of about 190 MB. A clone made before the
+  rewrite cannot pull: clone again, and carry over unpushed work with
+  `git cherry-pick` or `git format-patch` / `git am`.
 
 ### Fixed
 
