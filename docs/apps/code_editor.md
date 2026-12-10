@@ -115,7 +115,8 @@ uv run launch_agent.py agent=dummy task_name=edit_script_add_header_comment apps
 ## Inspecting the data
 
 The scoring surface is `/codeeditor_all`, the whole tree as JSON with each
-file's content:
+file's content (`null` for a file that isn't text, such as a PDF moved into
+Files' Code folder; the editor shows it read-only and won't save over it):
 
 ```bash
 curl -s http://localhost:<port>/codeeditor_all | python -m json.tool | head -30
