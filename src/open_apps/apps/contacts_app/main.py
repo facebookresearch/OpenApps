@@ -97,6 +97,7 @@ def set_environment(config):
     if start_page_apps is not None and "contacts" in start_page_apps:
         logo_title_container = create_logo_header(
             app_config=start_page_apps.contacts,
+            apps_config=config,
             base_url="/contacts",
             current_file_path=__file__,
         )

@@ -891,6 +891,7 @@ def set_environment(config):
         current_dir = config.code_editor.database_path + '/'
         logo_title_container = create_logo_header(
             app_config=config.start_page.apps.codeeditor,
+            apps_config=config,
             base_url="/codeeditor",
             current_file_path=__file__
         )
@@ -973,6 +974,7 @@ def set_environment(config):
 
     logo_title_container = create_logo_header(
         app_config=config.start_page.apps.codeeditor,
+        apps_config=config,
         base_url="/codeeditor",
         current_file_path=__file__
     )

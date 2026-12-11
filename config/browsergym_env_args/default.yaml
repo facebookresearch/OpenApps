@@ -13,7 +13,10 @@ _target_: open_apps.agent.env_args.DeviceEnvArgs
 _convert_: all
 device: ${device}
 task_name: "" # needs to be a registered task
-task_seed: 42 # not relevant for us we have only deterministic envrionments
+# BrowserGym passes this to env.reset(seed=...). It follows the one top-level
+# `seed` (which also seeds Python's `random` in the launcher and the app server),
+# so a run has a single seed. OpenApps tasks are deterministic and ignore it.
+task_seed: ${seed}
 max_steps: 30 # maximum number of steps per episode
 headless: True # keep the browser open
 # Follows the top-level `record_video` switch (config.yaml). oc.select so a

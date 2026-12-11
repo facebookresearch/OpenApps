@@ -492,6 +492,7 @@ def set_environment(config):
     populate_database(config, message_history_db)
     logo_title_container = create_logo_header(
         app_config=config.start_page.apps.messages,
+        apps_config=config,
         base_url="/messages",
         current_file_path=__file__
     )

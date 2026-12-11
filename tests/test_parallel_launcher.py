@@ -343,6 +343,38 @@ def test_local_uses_the_supplied_launcher(catalogs, monkeypatch):
     assert calls == [(job, OpenAppsLauncher) for job in jobs]
 
 
+def test_sweep_command_is_the_typed_line_with_secrets_hidden():
+    command = parallel_launcher.sweep_command(
+        ["agents=a,b", "themes=dark,default", "agent.api_key=sk-1", "agent.max_tokens=1024",
+         "parallel_tasks.app_variations=[[apps/theme=dark]]"]
+    )  # fmt: skip
+    assert command == (
+        "uv run launch_parallel_agents.py agents=a,b themes=dark,default "
+        "agent.api_key=REDACTED agent.max_tokens=1024 "
+        "'parallel_tasks.app_variations=[[apps/theme=dark]]'"
+    )
+
+
+def test_every_job_records_the_sweep_command(catalogs, monkeypatch, tmp_path):
+    config, jobs = compose_jobs(catalogs, "parallel_tasks.task_names=[shared]")
+    ran = []
+    monkeypatch.setattr(parallel_launcher, "create_job_configs", lambda _config: jobs)
+    monkeypatch.setattr(parallel_launcher, "run_locally", lambda _c, js, *_: ran.extend(js))
+    config.cluster, config.logs_dir, config.open_leaderboard = "local", str(tmp_path), False
+    parallel_launcher.launch_parallel(config, arguments=["agents=dummy", "themes=dark"])
+    assert ran and {job.sweep_command for job in ran} == {
+        "uv run launch_parallel_agents.py agents=dummy themes=dark"
+    }
+
+
+def test_themes_selector_makes_one_variation_per_theme():
+    arguments = normalize_cli_args(["agent=dummy", "themes=dark,mono"])
+    assert 'parallel_tasks.app_variations=[["apps/theme=dark"], ["apps/theme=mono"]]' in arguments
+    assert not any(a.startswith("themes=") for a in arguments)
+    with pytest.raises(ValueError, match="themes= or parallel_tasks.app_variations="):
+        normalize_cli_args(["themes=dark", "parallel_tasks.app_variations=[[a]]"])
+
+
 def test_repeats_multiply_every_job_with_the_seed_fixed(catalogs):
     _, jobs = compose_jobs(catalogs, "parallel_tasks.repeats=2")
     assert len(jobs) == 32
@@ -403,18 +435,32 @@ def test_auto_hostname_points_each_model_at_the_node_serving_it():
 
     def find(model, port, api_key):
         looked_up.append((model, port))
-        return {"org/a": "node-1", "org/b": "node-2"}[model]
+        return {"org/a": ("node-1", "8000"), "org/b": ("node-2", "8003")}[model]
 
     found = parallel_launcher.resolve_auto_hostnames(jobs, find=find)
     assert [j.agent.hostname for j in jobs] == ["node-1", "node-1", "node-2", "pinned"]
+    assert [j.agent.get("port") for j in jobs] == ["8000", "8000", "8003", None]
     assert looked_up == [("org/a", "8000"), ("org/b", "9000")]  # once per model and port
-    assert found == {("org/a", "8000"): "node-1", ("org/b", "9000"): "node-2"}
+    assert found == {("org/a", "8000"): ("node-1", "8000"), ("org/b", "9000"): ("node-2", "8003")}
+
+
+def test_auto_hostname_skips_hosted_agents_in_a_mixed_sweep():
+    jobs = [
+        OmegaConf.create({"agent": {"hostname": "auto", "model_name": "org/a", "client_type": "vllm"}}),
+        OmegaConf.create({"agent": {"hostname": "auto", "model_name": "gpt", "client_type": "openai"}}),
+    ]
+    found = parallel_launcher.resolve_auto_hostnames(jobs, find=lambda *_: ("node-1", "8000"))
+    assert found == {("org/a", "8000"): ("node-1", "8000")}
+    assert [j.agent.hostname for j in jobs] == ["node-1", "auto"]
 
 
 def test_find_vllm_host_picks_the_node_serving_the_model_and_says_when_none_does():
-    serving = {"gpu-2": "org/a"}
-    probe = lambda node, port, model, key: serving.get(node) == model  # noqa: E731
-    assert parallel_launcher.find_vllm_host("org/a", nodes=["gpu-1", "gpu-2"], probe=probe) == "gpu-2"
+    serving = {("gpu-2", "8000"): "org/a", ("gpu-1", "8004"): "org/b"}
+    probe = lambda node, port, model, key: serving.get((node, port)) == model  # noqa: E731
+    nodes = ["gpu-1", "gpu-2"]
+    assert parallel_launcher.find_vllm_host("org/a", nodes=nodes, probe=probe) == ("gpu-2", "8000")
+    # Several servers on one node: each on its own port in AUTO_PORTS.
+    assert parallel_launcher.find_vllm_host("org/b", nodes=nodes, probe=probe) == ("gpu-1", "8004")
     with pytest.raises(RuntimeError, match="none of your running jobs"):
         parallel_launcher.find_vllm_host("org/z", nodes=["gpu-1", "gpu-2"], probe=probe)
 
@@ -442,3 +488,68 @@ def test_serves_model_reads_the_vllm_model_list():
     finally:
         server.shutdown()
     assert not parallel_launcher.serves_model("127.0.0.1", port, "org/a", timeout=1)  # gone
+
+
+def test_serve_composes_and_is_local_only(monkeypatch, tmp_path):
+    with initialize_config_dir(config_dir=str(config_dir()), version_base=None):
+        config = compose(
+            config_name="config_parallel_tasks",
+            overrides=["serve=vllm", f"logs_dir={tmp_path}/logs"],
+        )
+    assert config.serve.name == "vllm"
+    assert config.serve.extra_args == ["--trust-remote-code"]
+    monkeypatch.chdir(tmp_path)
+    config.cluster = "slurm"
+    with pytest.raises(ValueError, match="serve=vllm starts the server beside local jobs"):
+        parallel_launcher.launch_parallel(config)
+
+
+FAKE_VLLM = '''
+import http.server, json, sys
+args = sys.argv[1:]
+model, port = args[1], int(args[args.index("--port") + 1])
+print("fake vllm", " ".join(args), flush=True)
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        body = json.dumps({"data": [{"id": model}]}).encode()
+        self.send_response(200); self.end_headers(); self.wfile.write(body)
+    def log_message(self, *a): pass
+http.server.HTTPServer(("127.0.0.1", port), H).serve_forever()
+'''
+
+
+def test_serve_starts_vllm_points_the_jobs_at_it_and_stops_it(tmp_path, capsys):
+    from open_apps import serve as S
+
+    script = tmp_path / "fake_vllm.py"
+    script.write_text(FAKE_VLLM)
+    serve = OmegaConf.create({
+        "command": f"{sys.executable} {script}", "port": None, "tensor_parallel_size": 2,
+        "extra_args": ["--trust-remote-code"], "startup_timeout": 30, "poll_interval": 0.2,
+    })  # fmt: skip
+    config = OmegaConf.create({"serve": serve, "logs_dir": str(tmp_path)})
+    agent = {"client_type": "vllm", "model_name": "org/M", "hostname": None, "port": "8000"}
+    jobs = [OmegaConf.create({"agent": agent}), OmegaConf.create({"agent": agent})]
+    with parallel_launcher.served(config, jobs) as server:
+        assert S.lists_model(server.port, "AMI_RULZ", "org/M")
+        assert {(j.agent.hostname, j.agent.port) for j in jobs} == {("127.0.0.1", str(server.port))}
+        server.check()
+        process = server.process
+    assert process.poll() is not None  # stopped with the sweep
+    log = (tmp_path / "vllm.log").read_text()
+    assert "serve org/M --host 127.0.0.1" in log and "--tensor-parallel-size 2" in log
+    assert "--api-key AMI_RULZ" in log
+    printed = capsys.readouterr().out
+    assert "--trust-remote-code --api-key ***\n" in printed and "AMI_RULZ" not in printed
+
+
+def test_serve_refuses_two_checkpoints_and_skips_hosted_agents():
+    from open_apps import serve as S
+
+    def job(client, model):
+        return OmegaConf.create({"agent": {"client_type": client, "model_name": model}})
+
+    with pytest.raises(S.ServeError, match="serves one model"):
+        S.served_model([job("vllm", "a"), job("vllm", "b")])
+    assert S.served_model([job("openai", "gpt"), job("dummy", "dummy")]) is None
+    assert S.served_model([job("vllm", "a"), job("openai", "gpt")]) == "a"

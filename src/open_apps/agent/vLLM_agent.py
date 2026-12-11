@@ -1,6 +1,7 @@
 # --- Standard Library Imports ---
 import dataclasses
 from dataclasses import asdict
+import functools
 import json
 import logging
 from pathlib import Path
@@ -12,6 +13,7 @@ from agentlab.agents.agent_args import AgentArgs as AgentLabAgentArgs
 from agentlab.llm.chat_api import BaseModelArgs, ChatModel, AnthropicChatModel
 from agentlab.llm.base_api import AbstractChatModel
 import agentlab.agents.dynamic_prompting as dp
+from agentlab.llm import tracking
 from agentlab.llm.llm_utils import (
     Discussion,
     ParseError,
@@ -49,6 +51,7 @@ class ModelArgs(BaseModelArgs):
     base_url: str = None
     tools: list = None
     tool_choice: str = "auto"
+    reasoning_effort: str = None
 
     def make_model(self) -> AbstractChatModel:
         logger.info(f"Creating Model with model_name: {self.model_name}")
@@ -89,6 +92,7 @@ class ModelArgs(BaseModelArgs):
                 client_args=client_args,
                 tools=self.tools,
                 tool_choice=self.tool_choice,
+                reasoning_effort=self.reasoning_effort,
             )
 
         elif self.client_type == "azure":
@@ -110,6 +114,7 @@ class ModelArgs(BaseModelArgs):
                 min_retry_wait_time=60,
                 client_class=client_class,
                 client_args=client_args,
+                reasoning_effort=self.reasoning_effort,
             )
         elif self.client_type == "aws":
             return BedrockChatModel(
@@ -139,6 +144,7 @@ class ModelArgs(BaseModelArgs):
                 min_retry_wait_time=60,
                 client_class=client_class,
                 client_args=client_args,
+                reasoning_effort=self.reasoning_effort,
             )
         else:
 
@@ -162,6 +168,7 @@ class VLLMChatModel(ChatModel):
         client_args=None,
         tools=None,
         tool_choice="auto",
+        reasoning_effort=None,
     ):
         super().__init__(
             model_name=model_name,
@@ -191,6 +198,14 @@ class VLLMChatModel(ChatModel):
         if self.tools:
             self.client.chat.completions.create = with_native_tools(
                 self.client.chat.completions.create, self.tools, self.tool_choice
+            )
+        # Sent as the request's `reasoning_effort`: OpenAI and Azure read it
+        # directly, and vLLM passes it to the chat template as the
+        # `reasoning_effort` variable (GLM-5.3: low/high, otherwise max).
+        self.reasoning_effort = reasoning_effort
+        if reasoning_effort:
+            self.client.chat.completions.create = functools.partial(
+                self.client.chat.completions.create, reasoning_effort=reasoning_effort
             )
 
 
@@ -315,6 +330,9 @@ class AgentArgs(AgentLabAgentArgs):
     # VLLMChatModel). None keeps the schema in the system prompt.
     tools: list = None
     tool_choice: str = "auto"
+    # Request reasoning_effort (none/minimal/low/medium/high/xhigh/max); None
+    # leaves the model's default. See VLLMChatModel.
+    reasoning_effort: str = None
 
     def make_flags(self) -> PromptFlags:
         return PromptFlags(
@@ -370,6 +388,7 @@ class AgentArgs(AgentLabAgentArgs):
             base_url=self.base_url,
             tools=self.tools,
             tool_choice=self.tool_choice,
+            reasoning_effort=self.reasoning_effort,
         )
 
     def make_agent(self) -> Agent:
@@ -440,25 +459,30 @@ class VLLMAgent(Agent):
             else dp.SystemPrompt().prompt
         )
         logging.info(f"The  prompt is: {str(main_prompt.prompt)}")
-        try:
-            chat_messages = Discussion([system_prompt, main_prompt.prompt])
-            ans_dict = retry(
-                self.chat_llm,
-                chat_messages,
-                n_retry=self.max_retry,
-                parser=main_prompt._parse_answer,
-            )
-            print("the ans_dict is", ans_dict)
-            ans_dict["busted_retry"] = 0
-            # inferring the number of retries, TODO: make this less hacky
-            ans_dict["n_retry"] = (len(chat_messages) - 3) / 2
-        except ParseError:
-            ans_dict = dict(
-                action=None,
-                n_retry=self.max_retry + 1,
-                busted_retry=1,
-            )
+        # The chat models report each call's token usage to AgentLab's tracker,
+        # but only while one is active; without one the counts are dropped and
+        # summary_info.json has no stats.cum_input_tokens / cum_output_tokens.
+        with tracking.set_tracker() as tracker:
+            try:
+                chat_messages = Discussion([system_prompt, main_prompt.prompt])
+                ans_dict = retry(
+                    self.chat_llm,
+                    chat_messages,
+                    n_retry=self.max_retry,
+                    parser=main_prompt._parse_answer,
+                )
+                print("the ans_dict is", ans_dict)
+                ans_dict["busted_retry"] = 0
+                # inferring the number of retries, TODO: make this less hacky
+                ans_dict["n_retry"] = (len(chat_messages) - 3) / 2
+            except ParseError:
+                ans_dict = dict(
+                    action=None,
+                    n_retry=self.max_retry + 1,
+                    busted_retry=1,
+                )
         stats = self.chat_llm.get_stats()
+        stats.update(tracker.stats)  # input_tokens, output_tokens, cost
         stats["n_retry"] = ans_dict["n_retry"]
         stats["busted_retry"] = ans_dict["busted_retry"]
 

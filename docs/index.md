@@ -797,6 +797,10 @@ runs in an isolated environment for reproducible results.
 uv run launch_parallel_agents.py tasks=original_tasks.yaml,longer_horizon.yaml \
     agents=dummy,GPT-5.5-computer-use
 
+# twelve goals in every app, each under every theme, language and layout
+uv run launch_parallel_agents.py agents=dummy,GPT-5.5-computer-use tasks=default_tasks \
+    variations=each_axis
+
 # a subset of tasks, in two variations, each run three times
 uv run launch_parallel_agents.py agent=dummy \
     'parallel_tasks.task_names=[add_call_mom_to_my_todo,message_bob_to_meet]' \
@@ -810,6 +814,8 @@ uv run launch_parallel_agents.py agent=dummy \
 | `agents=a,b` | Agents to sweep. Not combinable with `agent=...` or `--multirun`. |
 | `parallel_tasks.task_names=[x,y]` | A subset of tasks across the files; `all` for every task in the selected files. |
 | `parallel_tasks.app_variations=[...]` | App variations; each inner list is one variation's overrides (`[]` is the default apps). |
+| `themes=a,b` | One app variation per theme, every app on it: shorthand for `parallel_tasks.app_variations=[["apps/theme=a"],["apps/theme=b"]]`. |
+| `variations=each_axis` | A named set of app variations from `config/variations/`. `each_axis` is the baseline plus every other theme, language and layout, one change at a time (9 variations). |
 | `parallel_tasks.repeats=N` | Every run N times with the seed fixed. The environment is identical across repeats, so the spread in results is the agent's own run-to-run variance. |
 
 To run **every** task in the loaded tasks config rather than a hand-picked
@@ -819,6 +825,14 @@ list, set `task_names` to `all`. It expands to all task names in the selected
 ```
 uv run launch_parallel_agents.py agent=dummy tasks=longer_horizon parallel_tasks.task_names=all
 ```
+
+`config/tasks/default_tasks.yaml` holds twelve distinct goals for each of
+eleven apps (132), and `variations=each_axis` runs every one of them on the
+baseline (default theme, English, each app's default layout) and then once
+per other theme, language and set of alternate layouts, changing one thing
+at a time: 9 runs per goal, 1,188 per agent. Axes are not crossed (there is
+no German run in the dark theme), so each variation's rate moves with that
+change alone.
 
 ### Running locally
 
@@ -900,6 +914,44 @@ Drop `mode=slurm_cluster` to run the jobs on this machine instead (add
 `max_parallel=N` to run N at once). This expands to one isolated job per goal
 phrasing, letting you measure how robust an agent is to how the same task is
 worded.
+
+### Serving the model for a local sweep: `serve`
+
+`serve=vllm` starts a vLLM server for the sweep's self-hosted agent on this machine
+(bound to `127.0.0.1`, on a free port), points every job at it, and stops it when the
+sweep ends. With `max_parallel` it makes a whole benchmark of one self-hosted model a
+single command on a GPU node:
+
+```
+uv run launch_parallel_agents.py serve=vllm max_parallel=8 agent=UI-TARS-1.5-7B \
+  'parallel_tasks.task_names=all'
+# on SLURM, one GPU job per model:
+sbatch --gpus-per-node=1 --wrap "uv run launch_parallel_agents.py serve=vllm max_parallel=8 agent=UI-TARS-1.5-7B ..."
+```
+
+vLLM batches the concurrent jobs' requests, so 8 is a good start on one GPU.
+`config/serve/vllm.yaml` has the settings (the `vllm` binary, tensor parallelism,
+extra flags, startup timeout); by default the binary is `$VLLM_VENV/bin/vllm`
+(`~/venvs/vllm`), else `vllm` on `PATH`. `serve` is local-only: for a
+`mode=slurm_cluster` sweep, start the server with `scripts/serve_vllm.sbatch` and
+pass `agent.hostname=auto`.
+
+### Comparing your runs
+
+Once a sweep finishes, rank every model it ran (and any earlier runs beside it) by task success:
+
+```bash
+uv run -m open_apps.results_preview                    # everything under log_outputs/
+uv run -m open_apps.results_preview /checkpoint/$USER/logs/open_apps
+uv run -m open_apps.results_preview --out results.html # a self-contained file to share
+```
+
+Each row is one model: success rate with its 95% interval, episodes, tasks, errored runs, steps
+and tokens. A model's page breaks it down per task and app variation and gives the command that
+reproduces its runs. A local sweep opens the page by itself (`open_leaderboard=false` turns that
+off); a SLURM sweep prints the command. On a cluster login node it prints the `ssh -N -L` line
+that brings the page to your laptop. [Viewing your runs](results-preview.md) covers the rest:
+filters, what it reads, how re-runs count, and copying runs off a cluster.
 
 ## Testing
 

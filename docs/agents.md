@@ -61,6 +61,11 @@ Here are some key flags you can configure in your agent's YAML file:
 - `use_thinking`: Enable chain-of-thought reasoning before actions
 - `use_concrete_example`: Include concrete examples in the prompt
 - `use_abstract_example`: Include abstract reasoning examples in the prompt
+- `reasoning_effort`: Sent as the request's `reasoning_effort` (`low`, `high`, ...). OpenAI and
+  Azure read it directly; vLLM passes it to the model's chat template, so the values that count
+  are the ones the template checks (GLM-5.3-Flash: `low` or `high`, anything else is max).
+  Unset, the request leaves it out. Native tool-call agents declare it, so
+  `agent.reasoning_effort=high` works; other agents need `+agent.reasoning_effort=high`.
 
 **Custom Prompts:**
 
@@ -329,9 +334,10 @@ srun --account=... --qos=... --partition=... --cpus-per-task=8 --mem=40G --time=
 ```
 
 - `agent.hostname=auto` lists your running jobs (`squeue --me`), expands their
-  nodelists and probes `http://<node>:<agent.port>/v1/models` (port 8000 by
-  default, with `agent.api_key` if the server needs one) for the agent's
-  `model_name`. Every job of one model goes to the node found for it.
+  nodelists and probes `http://<node>:<port>/v1/models` (with `agent.api_key`
+  if the server needs one) for the agent's `model_name`, on `agent.port` (8000
+  by default) and then on 8000-8009, so several servers can share a node, each
+  on its own port. Every job of one model goes to the node and port found for it.
 - With `use_wandb=True`, a sweep's runs share one W&B group (the `run-<id>`
   name) with the agent as `job_type`.
 
@@ -363,3 +369,5 @@ The SLURM sweep prints the submitted job ids; submitit's logs are in
 - Per-run logs: `log_outputs/<stamp>/run-*.log` — confirm an action is produced.
 - W&B: a run should appear in `open_apps_${USER}` (i.e. `open_apps_aaronsmulktis`)
   with the expected `group`/`job_type` and a logged `web_app_url`.
+- All of a sweep's runs ranked by model, without W&B:
+  `uv run -m open_apps.results_preview <logs_dir>` (see [Viewing Your Runs](results-preview.md)).

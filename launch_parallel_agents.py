@@ -14,15 +14,20 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
+#: The arguments as typed, before normalize_cli_args rewrites them: recorded
+#: with every job so the results page can show the sweep's command.
+TYPED_ARGUMENTS: list[str] = []
+
 
 @hydra.main(
     version_base=None, config_path="config", config_name="config_parallel_tasks"
 )
 def main(config: DictConfig) -> None:
     """Main entry point for benchmark launcher."""
-    launch_parallel(config)
+    launch_parallel(config, arguments=TYPED_ARGUMENTS or None)
 
 
 if __name__ == "__main__":
+    TYPED_ARGUMENTS[:] = sys.argv[1:]
     sys.argv[1:] = normalize_cli_args(sys.argv[1:])
     main()

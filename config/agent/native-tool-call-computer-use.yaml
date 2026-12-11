@@ -12,6 +12,9 @@ defaults:
 - _self_
 
 tool_choice: required
+# Sent as the request's reasoning_effort, which vLLM passes to the chat
+# template. null keeps the template's default (GLM-5.3-Flash: max).
+reasoning_effort: null
 
 tools:
 - type: function
