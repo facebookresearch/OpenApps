@@ -11,6 +11,7 @@ import sys
 import time
 
 import pytest
+from omegaconf import OmegaConf
 
 from open_apps.launcher import _group_alive, stop_process_group
 
@@ -74,11 +75,13 @@ def test_a_ctrl_c_during_the_startup_wait_still_stops_the_web_app(monkeypatch):
     from open_apps import launcher as launcher_module
 
     launcher = object.__new__(launcher_module.AgentLauncher)
+    launcher.config = OmegaConf.create({"logs_dir": "/nonexistent", "use_wandb": False})
     started = object()
-    stopped = []
+    stopped, cleaned = [], []
     monkeypatch.setattr(launcher, "check_task_can_run", lambda: None, raising=False)
     monkeypatch.setattr(launcher, "launch_apps_via_shell", lambda: started, raising=False)
-    monkeypatch.setattr(launcher, "cleanup", stopped.append, raising=False)
+    monkeypatch.setattr(launcher, "cleanup", cleaned.append, raising=False)
+    monkeypatch.setattr(launcher_module, "stop_process_group", stopped.append)
 
     def interrupted(_seconds):
         raise KeyboardInterrupt
@@ -86,7 +89,10 @@ def test_a_ctrl_c_during_the_startup_wait_still_stops_the_web_app(monkeypatch):
     monkeypatch.setattr(launcher_module, "sleep", interrupted)
     with pytest.raises(KeyboardInterrupt):
         launcher.launch()
+    # start_apps() stops the process it has not returned yet; launch()'s
+    # cleanup still runs, with nothing left to stop.
     assert stopped == [started]
+    assert cleaned == [None]
 
 
 def test_stopping_the_web_app_is_not_cut_short_by_ctrl_c():
