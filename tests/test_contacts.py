@@ -525,22 +525,42 @@ class TestLayouts:
         assert 'data-testid="back-to-contacts"' in card
         assert "ct-root is-phone" in card
 
-    @pytest.mark.parametrize("path", ["/contacts/1", "/contacts/6", "/contacts/1/edit"])
-    def test_both_layouts_render_the_same_controls(self, client, reseed, path):
-        """An agent's action space must not depend on the layout: the same
-        controls, by test id, whichever composition shows them (the single
-        pane adds only its back link)."""
-        two_pane = rendered_testids(client.get(path).text)
-        _reconfigure(**{"contacts.layout": "list_detail"})
-        one_pane = rendered_testids(client.get(path).text)
-        detail_ids = {t for t in two_pane if not t.startswith(("contact-row-", "favorite-row-"))}
-        assert one_pane - {"back-to-contacts"} == detail_ids
+    def test_avatar_grid_stacks_tiles_above_the_card(self, client, reseed):
+        _reconfigure(**{"contacts.layout": "avatar_grid"})
+        html = client.get("/contacts/1").text
+        assert 'data-layout="avatar_grid"' in html
+        assert 'class="ct-listpane"' in html and 'id="ct-detail"' in html
+        assert 'data-testid="back-to-contacts"' not in html
+        # every row is a tile with its own avatar
+        assert html.count('class="ct-row is-tile"') == html.count('class="ct-avatar is-sm"') > 0
 
-    def test_both_layouts_list_the_same_rows(self, client, reseed):
+    def test_phone_is_single_pane_in_the_avatar_grid(self, client, reseed):
+        _reconfigure(**{"contacts.layout": "avatar_grid", "device.form_factor": "phone"})
+        card = client.get("/contacts/1").text
+        assert 'class="ct-listpane"' not in card
+        assert 'data-testid="back-to-contacts"' in card
+
+    @pytest.mark.parametrize("layout", ["list_detail", "avatar_grid"])
+    @pytest.mark.parametrize("path", ["/contacts/1", "/contacts/6", "/contacts/1/edit"])
+    def test_every_layout_renders_the_same_controls(self, client, reseed, path, layout):
+        """An agent's action space must not depend on the layout: the same
+        controls, by test id, whichever composition shows them (a single
+        pane drops the list and adds only its back link)."""
+        two_pane = rendered_testids(client.get(path).text)
+        _reconfigure(**{"contacts.layout": layout})
+        other = rendered_testids(client.get(path).text)
+        if layout == "list_detail":
+            detail_ids = {t for t in two_pane if not t.startswith(("contact-row-", "favorite-row-"))}
+            assert other - {"back-to-contacts"} == detail_ids
+        else:
+            assert other == two_pane
+
+    @pytest.mark.parametrize("layout", ["list_detail", "avatar_grid"])
+    def test_every_layout_lists_the_same_rows(self, client, reseed, layout):
         two_pane = {t for t in rendered_testids(client.get("/contacts").text) if "row-" in t}
-        _reconfigure(**{"contacts.layout": "list_detail"})
-        one_pane = {t for t in rendered_testids(client.get("/contacts").text) if "row-" in t}
-        assert one_pane == two_pane
+        _reconfigure(**{"contacts.layout": layout})
+        other = {t for t in rendered_testids(client.get("/contacts").text) if "row-" in t}
+        assert other == two_pane
 
 
 class TestContentPacks:
