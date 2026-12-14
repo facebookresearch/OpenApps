@@ -835,6 +835,10 @@ at a time: 9 runs per goal, 1,188 per agent. Axes are not crossed (there is
 no German run in the dark theme), so each variation's rate moves with that
 change alone.
 
+`variations=each_axis_phone` is the same nine cells on a phone (`device=phone`
+added to each), run as a second sweep beside the desktop one so every cell has
+a desktop and a phone rate.
+
 ### Running locally
 
 By default (`mode=local`) runs go one at a time in the launcher's own process,

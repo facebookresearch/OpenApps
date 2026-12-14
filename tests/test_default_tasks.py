@@ -190,6 +190,27 @@ def test_each_axis_is_the_baseline_and_one_change_at_a_time():
         assert cell[0] == "apps/theme=default"
 
 
+PHONE = OmegaConf.load(config_dir() / "variations" / "each_axis_phone.yaml").parallel_tasks.app_variations
+
+
+def test_each_axis_phone_is_each_axis_on_a_phone():
+    assert [list(c) for c in PHONE] == [[*c, "device=phone"] for c in VARIATIONS]
+
+
+def test_the_phone_variations_compose_into_phone_runs():
+    jobs = _compose(
+        "agents=dummy", "tasks=default_tasks", "variations=each_axis_phone",
+        "parallel_tasks.task_names=[add_call_mom_to_my_todo]",
+    )  # fmt: skip
+    assert len(jobs) == len(PHONE)
+    for job in jobs:
+        assert job.device.form_factor == "phone" and list(job.device.viewport) == [390, 844]
+        # the agent's screen is the phone's
+        assert list(job.browsergym_env_args.task_kwargs.screen_resolution) == [390, 844]
+    baseline = next(job for job in jobs if list(job.app_overrides) == ["apps/theme=default", "device=phone"])
+    assert baseline.apps.start_page.layout == "desktop"  # rendered as the phone home screen
+
+
 def test_every_app_with_tasks_has_its_alternate_layouts_covered():
     covered = {}
     for cell in VARIATIONS:

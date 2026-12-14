@@ -9,7 +9,7 @@
 #
 # That is the baseline plus each other theme, language and set of alternate
 # layouts (config/variations/each_axis.yaml): 9 runs per goal, 1,188 per
-# agent.
+# agent. `variations=each_axis_phone` runs the same nine on a phone.
 #
 # Task goals stay English in every language. Tasks whose target is a
 # translated item (a todo, a calendar event, a bank ledger row) resolve the
