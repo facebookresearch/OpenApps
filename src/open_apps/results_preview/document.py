@@ -17,13 +17,14 @@ from __future__ import annotations
 
 import datetime as dt
 import shlex
+import random
 import statistics
 from collections import defaultdict
 from pathlib import Path
 from typing import Any, Callable, Optional, Sequence
 
 from open_apps.results_preview import reproduce
-from open_apps.results_preview.runs import ModelRow, Results, Run
+from open_apps.results_preview.runs import ModelRow, Results, Run, read_trace
 
 #: The app a task is in, from its class (config/tasks: ``_target_``).
 _APP_BY_CLASS = {
@@ -52,6 +53,10 @@ _APP_BY_CLASS = {
 }
 #: Shown above the Reproduce commands; more are counted, not listed.
 SHOW_COMMANDS = 8
+#: Runs per app whose action log the page carries. A sample, not every run:
+#: a sweep's logs are thousands of steps, and a few per app show how an agent
+#: goes about each one.
+SAMPLE_PER_APP = 3
 
 
 def app_of(run: Run) -> str:
@@ -277,8 +282,31 @@ def details(row: ModelRow) -> dict:
         "commands": commands,
         "command_notes": notes,
         "git_commit": next(iter(commits)) if len(commits) == 1 else None,
-        "episodes": [_episode(i, run) for i, run in enumerate(runs)],
+        "episodes": _with_traces([_episode(i, run) for i, run in enumerate(runs)], runs, row.label),
     }
+
+
+def _with_traces(episodes: list[dict], runs: Sequence[Run], label: str) -> list[dict]:
+    """Attach the action log of up to ``SAMPLE_PER_APP`` runs of each app.
+    The draw is seeded by the model's name, so a rebuild picks the same runs
+    and the page is reproducible; runs with no readable log are skipped and
+    the next drawn takes their place."""
+    by_app: dict[str, list[int]] = defaultdict(list)
+    for i, episode in enumerate(episodes):
+        if runs[i].exp_dir:
+            by_app[episode["app"]].append(i)
+    rng = random.Random(f"action-logs:{label}")
+    for app in sorted(by_app):
+        picked = 0
+        for i in rng.sample(by_app[app], len(by_app[app])):
+            if picked == SAMPLE_PER_APP:
+                break
+            trace = read_trace(Path(runs[i].exp_dir))
+            if trace:
+                episodes[i]["trace"] = trace["steps"]
+                episodes[i]["final_action"] = trace["final_action"]
+                picked += 1
+    return episodes
 
 
 def _date(epoch: Optional[float]) -> Optional[str]:

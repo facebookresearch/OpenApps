@@ -891,3 +891,136 @@ def test_the_page_fades_tba_rows_and_adds_models_from_a_folded_form():
     assert "localStorage.setItem(TBA_KEY + this.suite" in js
     # A table with only TBA rows still shows.
     assert "rows.length || tba.length ? this.table(rows, tab, tba)" in js
+
+
+# --- action logs ------------------------------------------------------------------
+
+LOOP = "browsergym.experiments.loop - INFO - "
+
+
+def write_experiment_log(exp: Path, steps: list[tuple[str, str]]) -> None:
+    """BrowserGym's experiment.log: each step's reasoning, then its action."""
+    lines = ["2026-12-09 19:27:03,717 - 1 - root - INFO - Initializing agent", "The prompt is:", "# User Instructions"]
+    for i, (think, action) in enumerate(steps):
+        lines += [f"2026-12-09 19:27:{10 + i:02d},458 - 1 - {LOOP}{think}", "", "action:", action, ""]
+    lines.append(f"2026-12-09 19:27:59,891 - 1 - {LOOP}Saving summary info.")
+    (exp / "experiment.log").write_text("\n".join(lines) + "\n")
+
+
+def test_the_action_log_is_read_from_experiment_log(tmp_path):
+    exp = make_run(tmp_path / "0")
+    write_experiment_log(exp, [("I'll open Contacts.", "mouse_click(x=1205, y=1047)"),
+                               ("Now type the name.\nIt is Bob.", 'click_and_type(x=10, y=20, text="Bob")')])  # fmt: skip
+    trace = R.read_trace(exp)
+    assert trace["steps"] == [
+        {"step": 0, "action": "mouse_click(x=1205, y=1047)", "think": "I'll open Contacts.", "error": None},
+        {"step": 1, "action": 'click_and_type(x=10, y=20, text="Bob")', "think": "Now type the name.\nIt is Bob.", "error": None},
+    ]  # fmt: skip
+    assert trace["final_action"] == 'click_and_type(x=10, y=20, text="Bob")'
+
+
+def test_episode_json_steps_win_over_the_log_and_keep_their_errors(tmp_path):
+    exp = make_episode(tmp_path / "0", extra={"steps": [
+        {"step": 0, "action": "noop()", "think": "wait", "last_action_error": ""},
+        {"step": 1, "action": "mouse_click(x=1, y=2)", "think": "x" * 5000, "last_action_error": "no element"},
+    ], "termination": {"reason": "max_steps", "final_action": "mouse_click(x=1, y=2)", "err_msg": None}})  # fmt: skip
+    write_experiment_log(exp, [("ignored", "go_back()")])
+    trace = R.read_trace(exp)
+    assert [s["action"] for s in trace["steps"]] == ["noop()", "mouse_click(x=1, y=2)"]
+    assert trace["steps"][0]["error"] is None and trace["steps"][1]["error"] == "no element"
+    assert len(trace["steps"][1]["think"]) <= R.THINK_CHARS + 1  # long reasoning is cut
+    assert trace["final_action"] == "mouse_click(x=1, y=2)"
+
+
+def test_a_run_with_no_log_has_no_trace(tmp_path):
+    assert R.read_trace(make_run(tmp_path / "0")) is None
+
+
+def test_a_seeded_sample_of_each_apps_runs_carries_its_action_log(tmp_path):
+    root = tmp_path / "logs"
+    for i in range(6):
+        for app_task, cls in (("todo_add", "AddToDoTask"), ("cal_add", "AddEventTask")):
+            exp = make_run(root / f"{app_task}-{i}", task=f"{app_task}_{i}",
+                           extra={"tasks": {f"{app_task}_{i}": {"goal": "g", "_target_": f"x.{cls}"}}})  # fmt: skip
+            write_experiment_log(exp, [("think", f"noop()  # {app_task} {i}")])
+    (tab,) = D.document(R.collect([root]))["suites"].values()
+    episodes = tab["rows"][0]["details"]["episodes"]
+    sampled = [e for e in episodes if e.get("trace")]
+    by_app = {}
+    for e in sampled:
+        by_app.setdefault(e["app"], []).append(e)
+    assert {a: len(es) for a, es in by_app.items()} == {"todo": D.SAMPLE_PER_APP, "calendar": D.SAMPLE_PER_APP}
+    assert all(e["final_action"] for e in sampled)
+    unsampled = [e for e in episodes if not e.get("trace")]
+    assert len(unsampled) == 12 - 2 * D.SAMPLE_PER_APP and all("final_action" not in e for e in unsampled)
+    # the same runs every build, so the page is reproducible
+    (again,) = D.document(R.collect([root]))["suites"].values()
+    again = again["rows"][0]["details"]["episodes"]
+    assert [e["task"] for e in again if e.get("trace")] == [e["task"] for e in sampled]
+
+
+def test_rsync_copies_what_the_action_log_needs():
+    assert "--include='episode.json'" in cli.RSYNC and "--include='experiment.log'" in cli.RSYNC
+
+
+# --- the page: columns, tooltips, mistakes and examples ----------------------------
+
+
+def _js() -> str:
+    return (P.ASSETS / "leaderboard.js").read_text()
+
+
+def test_the_columns_menu_starts_from_helpful_defaults():
+    js = _js()
+    start, end = js.index("  const COLUMNS = ["), js.index("  const DEFAULT_SORT")
+    specs = js[start:end]
+    on = {key for key in ("success", "steps_passed", "steps_failed", "episodes") if f'key: "{key}"' in specs}
+    assert on == {"success", "steps_passed", "steps_failed", "episodes"}
+    for key in ("success", "steps_passed", "steps_failed", "episodes"):
+        line = specs[specs.index(f'key: "{key}"'):]
+        assert "on: true" in line[: line.index("description")]
+    for key in ("total_steps", "tasks", "tokens"):
+        line = specs[specs.index(f'key: "{key}"'):]
+        assert "on: true" not in line[: line.index("description")]
+    assert specs.count("locked: true") == 2  # rank and model always show
+    # The menu replaced the Tokens toggle, and the choice lives in the URL.
+    assert "columnsMenu()" in js and '"Reset to defaults"' in js and 'data-toggle": "tokens"' not in js
+    assert 'params.set("cols"' in js and 'params.has("tokens")' in js  # old links still work
+
+
+def test_headers_have_real_tooltips_not_native_titles():
+    js = _js()
+    assert "title: col.description" not in js
+    assert '"data-tip": col.description' in js and 'role: "tooltip"' in js
+    # one tooltip, shown on hover, focus and tap, and named for screen readers
+    tips = js[js.index("    tips() {"):js.index("    disconnectedCallback()")]
+    for event in ('"pointerover"', '"focusin"', '"click"', '"Escape"'):
+        assert event in tips
+    assert 'setAttribute("aria-describedby", "olb-tip")' in tips
+    # every column says what it is, and the breakdown and episode headers do too
+    specs = js[js.index("  const COLUMNS = ["):js.index("  const DEFAULT_SORT")]
+    assert specs.count("description:") == specs.count("key:")
+    assert ".map(headCell)" in js and js.count(".map(headCell)") >= 3
+
+
+def test_a_mistake_count_scrolls_its_slice_into_view():
+    js = _js()
+    assert "this.jumpToMistakes(inSlice)" in js and "this.jumpToMistakes(() => true)" in js
+    jump = js[js.index("    jumpToMistakes(inSlice) {"):js.index("    mediaURL(row, e, name) {")]
+    assert 'examples: "mistakes"' in jump and "scrollIntoView" in jump and "list.scrollTo" in jump
+    assert '"in-slice"' in js
+
+
+def test_the_examples_list_scrolls_instead_of_paging():
+    js, css = _js(), (P.ASSETS / "leaderboard.css").read_text()
+    assert "LIST_PAGE" not in js and "Show all" not in js
+    rule = css[css.index(".episode-list {\n  min-width: 0;"):]
+    assert "max-height:" in rule[: rule.index("}")] and "overflow: auto" in rule[: rule.index("}")]
+    assert ".episodes thead th {\n  position: sticky;" in css
+
+
+def test_sampled_runs_have_an_action_logs_tab_and_table():
+    js = _js()
+    assert '["actions", "Action logs"]' in js
+    trace = js[js.index("    trace(row, e) {"):js.index("    footnote() {")]
+    assert 'h("table", { class: "board actions" }' in trace and '"Reasoning"' in trace

@@ -22,8 +22,11 @@ episodes scored, the distinct tasks behind them and the mean tokens per episode.
 one run of a task in one app variation with one seed, so a sweep of 37 tasks over several
 variations scores 131 episodes of 37 tasks. Steps are split by outcome because a pooled mean
 moves with the success rate: passed episodes stop early, failed ones often run to `max_steps`.
-Column headers sort; *Success* switches between a percentage and 0–1, and *Tokens* shows or
-hides the token column (hidden when no run reported tokens). Under the table, *Sweep command*
+Column headers sort, and each says what it measures in a tooltip (on hover, keyboard focus, or
+a tap on its *i*); *Success* switches between a percentage and 0–1. *Columns* picks the columns:
+Rank, Model, Success, Steps ✓, Steps ✗ and Episodes show by default, while Total steps, Tasks
+(the same for every model in a full sweep) and Tokens (missing for agents that do not report
+them) start hidden. The choice is kept in the URL, so a shared link shows the same columns. Under the table, *Sweep command*
 gives the `launch_parallel_agents.py` line each sweep was launched with, as typed (a key that
 looks secret, such as `agent.api_key`, is shown as `REDACTED`), with the runs and models it
 covers; runs from before sweeps recorded it, or from `launch_agent.py`, have none.
@@ -50,10 +53,17 @@ Click a model for its page:
   passed and failed episodes, median) and the mean tokens (in + out) per episode.
 - **Launch config**: the readable Configuration of its runs, then the Reproduce command(s), then
   the log directories the runs were read from.
-- **Breakdown** by app and layout, theme, or device and viewport.
+- **Breakdown** by app and layout, theme, or device and viewport. A slice's *Mistakes* count
+  (and the Mistakes total) opens Examples on that slice's first mistake, scrolled into view, with
+  the slice's other mistakes tinted.
 - **Examples**: every mistake and success (and errored run), each with its goal, how it ended
   (passed, ran out of steps, stopped, errored), its steps and tokens, its app variation and run
-  directory.
+  directory. The list scrolls on its own, header pinned.
+- **Action logs**: three runs of each app, drawn at random but the same on every build (seeded
+  by the model's name), carry their action log: a table of each step's action, the agent's
+  reasoning (cut after 800 characters) and any error the action hit. It is read from the run's
+  `episode.json` when it has one, else from BrowserGym's `experiment.log`, so copy those too
+  when you rsync logs off a cluster (the command the preview prints does).
 
 The model pages are part of the same file (`#model=<name>` in the URL), so a link opens one and a
 saved copy keeps them; the browser's Back button returns to the table.

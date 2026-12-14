@@ -52,6 +52,7 @@ import fnmatch
 import json
 import math
 import os
+import re
 from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -65,6 +66,11 @@ from open_apps.results_preview.reproduce import COMMIT_KEYS, Setup, setup_from_c
 SUMMARY = "summary_info.json"
 CONFIG = "config.yaml"
 EPISODE = "episode.json"
+#: BrowserGym's own log of an experiment: each step's reasoning and action.
+EXPERIMENT_LOG = "experiment.log"
+#: Reasoning longer than this is cut in an action log: the page carries every
+#: sampled step, and the head of a thought says what the agent was doing.
+THINK_CHARS = 800
 #: Directories that never hold a run and can be large (a job's databases, the
 #: W&B cache, an episode's video folder).
 _PRUNE = {"wandb", "databases", "task_video", ".git", "node_modules", "__pycache__"}
@@ -389,6 +395,68 @@ def read_episode(exp_dir: Path, root: Path) -> Run:
         overrides=variation_overrides(ident.get("variation")),
         ending=ending,
     )
+
+
+# --- action logs -----------------------------------------------------------------
+
+#: A log line's prefix: ``2026-12-09 19:27:09,458 - <pid> - <logger> - <LEVEL> - ``.
+_LOG_LINE = re.compile(r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d+ - \d+ - (?P<logger>\S+) - \w+ - ", re.M)
+
+
+def _think(text: Any) -> Optional[str]:
+    text = str(text or "").strip()
+    if not text:
+        return None
+    return text if len(text) <= THINK_CHARS else text[:THINK_CHARS].rstrip() + "…"
+
+
+def _trace_from_episode(record: dict) -> Optional[dict]:
+    steps = [s for s in record.get("steps") or [] if isinstance(s, dict) and s.get("action")]
+    if not steps:
+        return None
+    term = record.get("termination") if isinstance(record.get("termination"), dict) else {}
+    trace = [
+        {"step": int(s.get("step", i)), "action": str(s["action"]).strip(), "think": _think(s.get("think")),
+         "error": str(s.get("last_action_error") or "").strip() or None}
+        for i, s in enumerate(steps)
+    ]  # fmt: skip
+    return {"steps": trace, "final_action": term.get("final_action") or trace[-1]["action"]}
+
+
+def _trace_from_log(text: str) -> Optional[dict]:
+    """The steps BrowserGym's loop logs as ``<reasoning>\\n\\naction:\\n<action>``.
+    Its pickled step files hold the same, but reading the log needs no
+    unpickling and is a few kilobytes rather than megabytes."""
+    starts = list(_LOG_LINE.finditer(text))
+    trace = []
+    for i, match in enumerate(starts):
+        if match.group("logger") != "browsergym.experiments.loop":
+            continue
+        body = text[match.end() : starts[i + 1].start() if i + 1 < len(starts) else len(text)]
+        think, sep, action = body.partition("\naction:\n")
+        if not sep or not action.strip():
+            continue
+        trace.append({"step": len(trace), "action": action.strip(), "think": _think(think), "error": None})
+    return {"steps": trace, "final_action": trace[-1]["action"]} if trace else None
+
+
+def read_trace(exp_dir: Path) -> Optional[dict]:
+    """A run's action log -- ``{"steps": [{step, action, think, error}],
+    "final_action"}`` -- from its ``episode.json`` when it has one (it also
+    records each step's action error), else from BrowserGym's
+    ``experiment.log``. ``None`` when neither has a step."""
+    exp_dir = Path(exp_dir)
+    try:
+        record = json.loads((exp_dir / EPISODE).read_text())
+        trace = _trace_from_episode(record) if isinstance(record, dict) else None
+        if trace:
+            return trace
+    except (OSError, ValueError):
+        pass
+    try:
+        return _trace_from_log((exp_dir / EXPERIMENT_LOG).read_text(errors="replace"))
+    except OSError:
+        return None
 
 
 # --- discovery -----------------------------------------------------------------

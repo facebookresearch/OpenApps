@@ -45,27 +45,37 @@
 
   // Table columns, in order. `better` is the direction a first click sorts
   // (best first). `total` reads row.details.totals[total], shown as `fmt`
-  // (an int by default); `group: tokens` columns hide with the Tokens toggle.
+  // (an int by default). `locked` columns always show; the rest are picked in
+  // the Columns menu, starting from the ones marked `on`: success, how many
+  // steps a pass and a failure take, and how many episodes back the rate.
+  // Tasks is the same for every model in a full sweep, total steps follows
+  // from episodes and steps, and tokens are missing for agents that do not
+  // report them, so those start hidden. Every `description` is the header's
+  // tooltip and the menu's note.
   // Steps are split by outcome: a pooled mean moves with the success rate
   // (passed episodes stop early, failed ones run toward max_steps).
   const COLUMNS = [
-    { key: "rank", label: "Rank", kind: "rank", better: "asc" },
-    { key: "agent", label: "Model", kind: "agent", better: "asc" },
+    { key: "rank", label: "Rank", kind: "rank", better: "asc", locked: true, description: "position by success rate, best first" },
     {
-      key: "success", label: "Success", kind: "rate", better: "desc",
+      key: "agent", label: "Model", kind: "agent", better: "asc", locked: true,
+      description: "the agent that ran: a model with its prompt and action settings. Open it for breakdowns and examples",
+    },
+    {
+      key: "success", label: "Success", kind: "rate", better: "desc", on: true,
       description: "share of scored episodes whose task check passed (cum_reward ≥ 1), with a 95% Wilson interval",
     },
-    { key: "steps_passed", label: "Steps ✓", kind: "total", total: "steps_mean_success", fmt: "mean", better: "asc", description: "mean steps of the episodes that passed" },
+    { key: "steps_passed", label: "Steps ✓", kind: "total", total: "steps_mean_success", fmt: "mean", better: "asc", on: true, description: "mean steps of the episodes that passed" },
     {
-      key: "steps_failed", label: "Steps ✗", kind: "total", total: "steps_mean_failure", fmt: "mean", better: "asc",
+      key: "steps_failed", label: "Steps ✗", kind: "total", total: "steps_mean_failure", fmt: "mean", better: "asc", on: true,
       description: "mean steps of the episodes that failed: near max steps means it ran out of steps, well below means it stopped short",
     },
     { key: "total_steps", label: "Total steps", kind: "total", total: "steps", better: "asc", description: "steps summed across every run" },
-    { key: "episodes", label: "Episodes", kind: "total", total: "episodes", better: "desc", description: "episodes scored: each task once per app variation and seed (re-runs of a cell count once; errored runs are left out)" },
+    { key: "episodes", label: "Episodes", kind: "total", total: "episodes", better: "desc", on: true, description: "episodes scored: each task once per app variation and seed (re-runs of a cell count once; errored runs are left out)" },
     { key: "tasks", label: "Tasks", kind: "total", total: "tasks", better: "desc", description: "distinct tasks among the scored episodes" },
-    { key: "tokens", label: "Tokens", kind: "total", total: "tokens_mean", fmt: "compact", better: "asc", group: "tokens", description: "mean tokens (in + out) per episode, over the episodes whose agent reported them" },
+    { key: "tokens", label: "Tokens", kind: "total", total: "tokens_mean", fmt: "compact", better: "asc", description: "mean tokens (in + out) per episode, over the episodes whose agent reported them" },
   ];
   const DEFAULT_SORT = { key: "success", dir: "desc" };
+  const DEFAULT_COLUMNS = COLUMNS.filter((c) => c.locked || c.on).map((c) => c.key);
 
   // The model page's breakdowns: [hash value, tab label, details.breakdowns key].
   const BREAKDOWNS = [
@@ -100,9 +110,6 @@
     error: "Errored",
     stopped: "Stopped",
   };
-
-  // Episodes listed before "Show all".
-  const LIST_PAGE = 40;
 
   // Where the "Add model" names are kept, per tab.
   const TBA_KEY = "openapps-leaderboard:tba:";
@@ -178,6 +185,18 @@
 
   const mean = (v) => (isNum(v) ? v.toFixed(1) : DASH);
 
+  /** A small "i" for touch screens, where there is no hover: a tap shows the
+   *  tooltip (the header's own button sorts). */
+  function tipButton(label, text) {
+    return h("button", { type: "button", class: "tip-btn", "aria-label": `About ${label}`, "data-tip": text }, "i");
+  }
+
+  /** A plain header cell with a tooltip: `[label, description, className]`. */
+  function headCell([label, text, cls]) {
+    return h("th", { scope: "col", class: cls || null },
+      h("span", { class: "th-label", tabindex: text ? "0" : null, "data-tip": text || null, text: label }));
+  }
+
   function deviceLabel(entry) {
     const vp = entry.viewport;
     return Array.isArray(vp) && vp.length === 2 ? `${entry.value} · ${vp[0]}×${vp[1]}` : String(entry.value);
@@ -234,18 +253,13 @@
       this.suite = null;
       this.sort = { ...DEFAULT_SORT };
       this.float = false; // success as 0-1 instead of %
-      this.tokens = this.tokensDefault(); // token columns shown
+      this.cols = new Set(DEFAULT_COLUMNS); // columns shown
       this.model = null; // open model page (row id)
       this.by = BREAKDOWNS[0][0];
       this.examples = "mistakes";
       this.episode = null;
       this.showAll = false;
       this.adding = false; // the "Add model" form is open
-    }
-
-    /** Token columns start hidden when no run reported tokens. */
-    tokensDefault() {
-      return !(this.doc && this.doc.tokens === false);
     }
 
     connectedCallback() {
@@ -258,8 +272,44 @@
         h("link", { rel: "stylesheet", href: new URL(css, document.baseURI).href }),
         (this.root = h("div", { class: "olb" }, this.header(),
           h("p", { class: "status-line", text: "Loading the leaderboard…" }))),
+        (this.tipEl = h("div", { class: "tipbox", role: "tooltip", id: "olb-tip", hidden: true })),
       );
+      this.tips();
       this.load();
+    }
+
+    /** One tooltip for every [data-tip] element: shown at once on hover or
+     *  keyboard focus and on a tap, placed beside its element in the viewport
+     *  (a popover inside the table would be clipped by its sideways scroll). */
+    tips() {
+      const sr = this.shadowRoot;
+      let anchor = null;
+      const hide = () => {
+        if (anchor) anchor.removeAttribute("aria-describedby");
+        anchor = null;
+        this.tipEl.hidden = true;
+      };
+      const show = (el) => {
+        if (!el || !el.isConnected) return hide();
+        if (anchor && anchor !== el) anchor.removeAttribute("aria-describedby");
+        anchor = el;
+        el.setAttribute("aria-describedby", "olb-tip");
+        this.tipEl.textContent = el.dataset.tip;
+        this.tipEl.hidden = false;
+        const r = el.getBoundingClientRect(), t = this.tipEl.getBoundingClientRect();
+        const left = Math.min(Math.max(8, r.left + r.width / 2 - t.width / 2), innerWidth - t.width - 8);
+        const below = r.bottom + 8 + t.height < innerHeight;
+        this.tipEl.style.left = `${left}px`;
+        this.tipEl.style.top = `${below ? r.bottom + 8 : r.top - t.height - 8}px`;
+      };
+      const target = (event) => event.target instanceof Element ? event.target.closest("[data-tip]") : null;
+      sr.addEventListener("pointerover", (event) => { const el = target(event); if (el) show(el); });
+      sr.addEventListener("pointerout", (event) => { const el = target(event); if (el && !el.contains(event.relatedTarget) && document.activeElement !== this) hide(); });
+      sr.addEventListener("focusin", (event) => { const el = target(event); if (el) show(el); else hide(); });
+      sr.addEventListener("focusout", (event) => { if (!event.relatedTarget || !target({ target: event.relatedTarget })) hide(); });
+      sr.addEventListener("click", (event) => { const el = target(event); if (el && el.classList.contains("tip-btn")) (anchor === el && !this.tipEl.hidden ? hide() : show(el)); });
+      sr.addEventListener("keydown", (event) => { if (event.key === "Escape") hide(); });
+      window.addEventListener("scroll", hide, { passive: true });
     }
 
     disconnectedCallback() {
@@ -292,7 +342,6 @@
         );
         return;
       }
-      this.tokens = this.tokensDefault();
       this.readHash();
       if (!this.suite) this.suite = this.defaultSuite();
       this.render();
@@ -373,7 +422,7 @@
       this.update({}, ".add-model summary");
     }
 
-    // -- URL hash: #suite=align_v1&sort=steps_passed&dir=asc&fmt=float&tokens=off&model=<id>&by=theme&ex=successes&ep=3
+    // -- URL hash: #suite=align_v1&sort=steps_passed&dir=asc&fmt=float&cols=success,tokens&model=<id>&by=theme&ex=successes&ep=3
 
     readHash() {
       const raw = location.hash.slice(1);
@@ -388,12 +437,18 @@
         this.sort = { key, dir: dir === "asc" || dir === "desc" ? dir : COLUMNS.find((c) => c.key === key).better };
       }
       this.float = params.get("fmt") === "float";
-      if (params.has("tokens")) this.tokens = params.get("tokens") !== "off";
+      if (params.has("cols")) {
+        const keys = new Set(params.get("cols").split(","));
+        this.cols = new Set(COLUMNS.filter((c) => c.locked || keys.has(c.key)).map((c) => c.key));
+      } else if (params.has("tokens")) { // links from before the Columns menu
+        this.cols = new Set(DEFAULT_COLUMNS);
+        if (params.get("tokens") !== "off") this.cols.add("tokens");
+      }
       this.model = params.get("model");
       const by = params.get("by");
       if (BREAKDOWNS.some(([k]) => k === by)) this.by = by;
       const ex = params.get("ex");
-      this.examples = ex === "successes" || ex === "errored" ? ex : "mistakes";
+      this.examples = ex === "successes" || ex === "errored" || ex === "actions" ? ex : "mistakes";
       const ep = Number(params.get("ep"));
       this.episode = params.has("ep") && Number.isInteger(ep) ? ep : null;
       this.showAll = params.get("all") === "1";
@@ -403,7 +458,7 @@
     /** The hash for the current view, with `changes` applied. */
     hashFor(changes = {}) {
       const v = {
-        suite: this.suite, sort: this.sort, float: this.float, tokens: this.tokens, model: this.model,
+        suite: this.suite, sort: this.sort, float: this.float, cols: this.cols, model: this.model,
         by: this.by, examples: this.examples, episode: this.episode, showAll: this.showAll, ...changes,
       };
       const params = new URLSearchParams();
@@ -413,7 +468,8 @@
         params.set("dir", v.sort.dir);
       }
       if (v.float) params.set("fmt", "float");
-      if (v.tokens !== this.tokensDefault()) params.set("tokens", v.tokens ? "on" : "off");
+      const cols = COLUMNS.filter((c) => !c.locked && v.cols.has(c.key)).map((c) => c.key);
+      if (cols.join(",") !== COLUMNS.filter((c) => c.on).map((c) => c.key).join(",")) params.set("cols", cols.join(",") || "none");
       if (v.model) {
         params.set("model", v.model);
         if (v.by !== BREAKDOWNS[0][0]) params.set("by", v.by);
@@ -504,7 +560,15 @@
     }
 
     columns() {
-      return COLUMNS.filter((c) => this.tokens || c.group !== "tokens");
+      return COLUMNS.filter((c) => c.locked || this.cols.has(c.key));
+    }
+
+    /** Show or hide one column. */
+    toggleColumn(key, on) {
+      const cols = new Set(this.cols);
+      if (on) cols.add(key);
+      else cols.delete(key);
+      this.update({ cols }, `[data-col="${key}"]`);
     }
 
     render() {
@@ -597,7 +661,7 @@
       return box;
     }
 
-    /** Success as % or 0-1, and the token columns on or off. */
+    /** Success as % or 0-1, and which columns show. */
     controls() {
       const seg = (value, label, title) => h("button", {
         type: "button", class: "seg", "aria-pressed": this.float === value ? "true" : "false", title,
@@ -607,11 +671,39 @@
         h("span", { class: "control", role: "group", "aria-label": "Show success as" },
           h("span", { class: "control-label", "aria-hidden": "true", text: "Success" }),
           h("span", { class: "segmented" }, seg(false, "%", "success as a percentage"), seg(true, "0–1", "success as a fraction from 0 to 1"))),
-        h("button", {
-          type: "button", class: "toggle", "data-toggle": "tokens", "aria-pressed": this.tokens ? "true" : "false",
-          onclick: () => this.update({ tokens: !this.tokens }, '[data-toggle="tokens"]'),
-        }, h("span", { class: "box", "aria-hidden": "true" }), "Tokens"),
+        this.columnsMenu(),
       );
+    }
+
+    /** The Columns menu: a checklist of every column that can be hidden,
+     *  each with its description, and a way back to the defaults. */
+    columnsMenu() {
+      const optional = COLUMNS.filter((c) => !c.locked);
+      const shown = optional.filter((c) => this.cols.has(c.key)).length;
+      const noTokens = this.doc && this.doc.tokens === false;
+      const box = h("details", { class: "columns-menu", open: this.colsOpen },
+        h("summary", { class: "toggle" }, "Columns", h("span", { class: "tab-count", text: `${shown}/${optional.length}` })),
+        h("div", { class: "columns-pop", role: "group", "aria-label": "Columns to show" },
+          optional.map((c) => h("label", { class: "col-option" },
+            h("input", {
+              type: "checkbox", "data-col": c.key, checked: this.cols.has(c.key),
+              onchange: (event) => this.toggleColumn(c.key, event.target.checked),
+            }),
+            h("span", { class: "col-option-text" },
+              h("span", { class: "col-option-name", text: c.label }),
+              h("span", { class: "col-option-desc", text: c.key === "tokens" && noTokens ? "no run reported tokens" : c.description })))),
+          h("button", {
+            type: "button", class: "more", "data-col": "reset",
+            onclick: () => this.update({ cols: new Set(DEFAULT_COLUMNS) }, '[data-col="reset"]'),
+          }, "Reset to defaults")));
+      box.addEventListener("toggle", () => { this.colsOpen = box.open; });
+      box.addEventListener("keydown", (event) => {
+        if (event.key !== "Escape" || !box.open) return;
+        box.open = false;
+        box.querySelector("summary").focus();
+      });
+      box.addEventListener("focusout", (event) => { if (box.open && !box.contains(event.relatedTarget)) box.open = false; });
+      return box;
     }
 
     /** A success rate in the chosen format. */
@@ -652,12 +744,13 @@
         "aria-sort": active ? (this.sort.dir === "asc" ? "ascending" : "descending") : null,
       },
         h("button", {
-          class: "sort", type: "button", "data-sort": col.key, title: col.description || null,
+          class: "sort", type: "button", "data-sort": col.key, "data-tip": col.description || null,
           onclick: () => this.setSort(col.key),
         },
           h("span", { class: "th-label", text: col.label }),
           h("span", { class: "arrow", "aria-hidden": "true", text: arrow }),
         ),
+        col.description ? tipButton(col.label, col.description) : null,
       );
     }
 
@@ -745,6 +838,7 @@
       const d = row.details || {};
       const t = d.totals || {};
       const episodes = d.episodes || [];
+      this.episodesNow = episodes;
       const where = [
         isNum(t.episodes) ? `${int(t.episodes)} episodes` : null,
         isNum(t.tasks) ? `${int(t.tasks)} ${t.tasks === 1 ? "task" : "tasks"}` : null,
@@ -788,12 +882,15 @@
       const ci = isNum(s.ci_low) && isNum(s.ci_high) ? ` · 95% CI ${this.rate(s.ci_low)}–${this.rate(s.ci_high)}` : "";
       const tile = (label, value, sub, cls) => h("div", { class: `tile ${cls || ""}` },
         h("p", { class: "tile-label", text: label }),
-        h("p", { class: "tile-value", text: value }),
+        h("p", { class: "tile-value" }, value),
         sub ? h("p", { class: "tile-sub", text: sub }) : null);
       const partial = isNum(t.tokens_reported) && t.tokens_reported < t.episodes ? ` · ${t.tokens_reported} of ${t.episodes} episodes reported` : "";
       return h("div", { class: "tiles" },
         tile("Success", this.rate(s.rate), isNum(t.successes) ? `${int(t.successes)} passed / ${int(t.scored)} episodes${ci}` : null, "good"),
-        tile("Mistakes", int(t.mistakes), isNum(t.mistakes) && t.scored ? `${pct(t.mistakes / t.scored)} of scored episodes failed their check` : null, t.mistakes ? "bad" : "bad zero"),
+        tile("Mistakes", t.mistakes ? h("button", {
+          type: "button", class: "jump", "aria-label": `${int(t.mistakes)} mistakes: show them in Examples`,
+          onclick: () => this.jumpToMistakes(() => true),
+        }, int(t.mistakes)) : int(t.mistakes), isNum(t.mistakes) && t.scored ? `${pct(t.mistakes / t.scored)} of scored episodes failed their check` : null, t.mistakes ? "bad" : "bad zero"),
         tile("Steps", int(t.steps), isNum(t.steps_mean) ? `avg ${mean(t.steps_mean_success)} passed · ${mean(t.steps_mean_failure)} failed · median ${mean(t.steps_median)}` : null),
         tile("Tokens", compact(t.tokens_mean),
           isNum(t.tokens_mean) ? `mean in + out per episode · ${int(t.tokens)} total${partial}` : "not reported by the agent"),
@@ -910,20 +1007,28 @@
             }, l)))),
         rows.length ? h("div", { class: "table-wrap", id: "breakdown-table", role: "tabpanel", tabindex: "0", "aria-label": `${label} breakdown` },
           h("table", { class: "board breakdown-table" },
-            h("thead", {}, h("tr", {},
-              [this.by === "app" ? "App / layout" : label, "Episodes", "Tasks", "Success", "Mistakes", "Steps ✓", "Steps ✗"].map((t, i) => h("th", { scope: "col", class: i ? "num" : null, text: t })))),
+            h("thead", {}, h("tr", {}, [
+              [this.by === "app" ? "App / layout" : label, this.by === "app" ? "the app an episode's task is in, then each of its layouts" : null],
+              ["Episodes", "episodes scored in this slice", "num"],
+              ["Tasks", "distinct tasks among them", "num"],
+              ["Success", "share of this slice's scored episodes that passed their check", "num"],
+              ["Mistakes", "scored episodes that failed their check. Click a count to see them in Examples", "num"],
+              ["Steps ✓", "mean steps of the episodes that passed", "num"],
+              ["Steps ✗", "mean steps of the episodes that failed", "num"],
+            ].map(headCell))),
             h("tbody", {}, this.by === "app"
               ? rows.flatMap((app) => [
-                this.breakdownRow(appLabel(app.value), app, maxMistakes, "group"),
+                this.breakdownRow(appLabel(app.value), app, maxMistakes, "group", (e) => e.app === app.value),
                 ...(data.layout || []).filter((l) => l.app === app.value)
-                  .map((l) => this.breakdownRow(l.value, l, maxMistakes, "sub")),
+                  .map((l) => this.breakdownRow(l.value, l, maxMistakes, "sub", (e) => e.app === l.app && e.layout === l.value)),
               ])
-              : rows.map((r) => this.breakdownRow(key === "device" ? deviceLabel(r) : String(r.value), r, maxMistakes)))))
+              : rows.map((r) => this.breakdownRow(key === "device" ? deviceLabel(r) : String(r.value), r, maxMistakes, null,
+                key === "device" ? (e) => e.device === r.value : (e) => e.theme === r.value)))))
           : h("p", { class: "muted pad", text: "No episodes to break down." }),
       );
     }
 
-    breakdownRow(name, r, maxMistakes, kind) {
+    breakdownRow(name, r, maxMistakes, kind, inSlice) {
       const rate = r.success_rate;
       return h("tr", { class: kind ? `b-${kind}` : null },
         h("th", { scope: "row" }, kind === "sub" ? h("span", { class: "indent", "aria-hidden": "true", text: "↳ " }) : null, name),
@@ -933,7 +1038,10 @@
           h("span", { class: "val", text: this.rate(rate) }),
           isNum(rate) ? h("span", { class: "meter good", "aria-hidden": "true" }, h("span", { style: `width:${clamp01(rate) * 100}%` })) : null),
         h("td", { class: "num bar-cell" },
-          h("span", { class: "val", text: int(r.mistakes) }),
+          r.mistakes ? h("button", {
+            type: "button", class: "val jump", "aria-label": `${int(r.mistakes)} mistakes in ${name}: show them in Examples`,
+            onclick: () => this.jumpToMistakes(inSlice),
+          }, int(r.mistakes)) : h("span", { class: "val", text: int(r.mistakes) }),
           h("span", { class: "meter bad", "aria-hidden": "true" }, h("span", { style: `width:${clamp01((r.mistakes || 0) / maxMistakes) * 100}%` }))),
         h("td", { class: "num", text: mean(r.steps_mean_success) }),
         h("td", { class: "num", text: mean(r.steps_mean_failure) }),
@@ -947,13 +1055,13 @@
         mistakes: episodes.filter((e) => e.success === false),
         successes: episodes.filter((e) => e.success === true),
         errored: episodes.filter((e) => e.termination === "error"),
+        actions: episodes.filter((e) => Array.isArray(e.trace) && e.trace.length),
       };
-      const kinds = [["mistakes", "Mistakes"], ["successes", "Successes"], ["errored", "Errored"]]
-        .filter(([k]) => k !== "errored" || lists.errored.length)
+      const kinds = [["mistakes", "Mistakes"], ["successes", "Successes"], ["errored", "Errored"], ["actions", "Action logs"]]
+        .filter(([k]) => (k !== "errored" && k !== "actions") || lists[k].length)
         .map(([k, l]) => [k, l, lists[k].length]);
       const list = lists[this.examples] || lists.mistakes;
       const selected = list.find((e) => e.id === this.episode) || list[0] || null;
-      const shown = this.showAll ? list : list.slice(0, LIST_PAGE);
       const onKey = (event) => {
         const names = kinds.map(([k]) => k);
         const i = names.indexOf(this.examples);
@@ -961,6 +1069,7 @@
         if (next === undefined) return;
         event.preventDefault();
         const ex = names[(next + names.length) % names.length];
+        this.slice = null;
         this.update({ examples: ex, episode: null, showAll: false }, `[data-ex="${ex}"]`);
       };
       return h("section", { class: "panel examples", "aria-labelledby": "examples-title" },
@@ -970,21 +1079,21 @@
             kinds.map(([k, l, n]) => h("button", {
               type: "button", class: "subtab", role: "tab", "data-ex": k, "aria-selected": k === this.examples ? "true" : "false",
               "aria-controls": "examples-body", tabindex: k === this.examples ? "0" : "-1",
-              onclick: () => this.update({ examples: k, episode: null, showAll: false }, `[data-ex="${k}"]`),
+              onclick: () => { this.slice = null; this.update({ examples: k, episode: null, showAll: false }, `[data-ex="${k}"]`); },
             }, l, h("span", { class: "tab-count", text: String(n) }))))),
         h("div", { class: "examples-body", id: "examples-body", role: "tabpanel" },
           list.length ? [
             h("div", { class: "episode-list" },
               h("table", { class: "board episodes" },
                 h("caption", { class: "sr-only", text: `${this.examples}: choose an episode to see its outcome and action log` }),
-                h("thead", {}, h("tr", {}, ["Task", "Ended", "Steps"].map((t, i) => h("th", { scope: "col", class: i === 2 ? "num" : null, text: t })))),
-                h("tbody", {}, shown.map((e) => this.episodeRow(e, selected)))),
-              list.length > shown.length ? h("button", {
-                type: "button", class: "more", onclick: () => this.update({ showAll: true }),
-              }, `Show all ${list.length}`) : null,
-              h("p", { class: "list-note", text: `Showing ${shown.length} of ${list.length}` })),
+                h("thead", {}, h("tr", {}, [
+                  ["Task", "the task, then the app variation it ran in (anything not default)"],
+                  ["Ended", "why the episode stopped"],
+                  ["Steps", "actions the agent took", "num"],
+                ].map(headCell))),
+                h("tbody", {}, list.map((e) => this.episodeRow(e, selected))))),
             selected ? this.episodeDetail(row, selected) : null,
-          ] : h("p", { class: "muted pad", text: this.examples === "successes" ? "No successes yet." : this.examples === "errored" ? "No errored runs." : "No mistakes: every scored episode passed its check." }),
+          ] : h("p", { class: "muted pad", text: this.examples === "successes" ? "No successes yet." : this.examples === "errored" ? "No errored runs." : this.examples === "actions" ? "No action logs: none of the sampled runs kept a log." : "No mistakes: every scored episode passed its check." }),
         ),
       );
     }
@@ -993,7 +1102,8 @@
       const active = selected && e.id === selected.id;
       const cell = [appLabel(e.app), e.layout !== "default" ? e.layout : null, e.theme !== "default" ? e.theme : null,
         e.content && e.content !== "default" ? e.content : null, e.device !== "desktop" ? e.device : null].filter(Boolean).join(" · ");
-      return h("tr", { class: active ? "ep active" : "ep" },
+      const inSlice = this.slice && e.success === false && this.slice(e);
+      return h("tr", { class: ["ep", active ? "active" : null, inSlice ? "in-slice" : null].filter(Boolean).join(" ") },
         h("th", { scope: "row" },
           h("button", {
             type: "button", class: "ep-pick", "data-ep": String(e.id), "aria-pressed": active ? "true" : "false",
@@ -1002,6 +1112,30 @@
         h("td", {}, h("span", { class: `tag ${e.success ? "good" : e.success === null ? "warn" : "bad"}`, text: ENDINGS[e.termination] || String(e.termination || DASH) })),
         h("td", { class: "num", text: int(e.steps) }),
       );
+    }
+
+    /** Open the Mistakes list at the first mistake in a breakdown slice,
+     *  mark the slice's rows, and scroll it into view. */
+    jumpToMistakes(inSlice) {
+      const first = (this.episodesNow || []).find((e) => e.success === false && inSlice(e));
+      if (!first) return;
+      this.slice = inSlice;
+      this.update({ examples: "mistakes", episode: first.id, showAll: false });
+      const smooth = matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+      requestAnimationFrame(() => {
+        const sr = this.shadowRoot;
+        // The list first, at once: two smooth scrolls at the same time cancel
+        // each other, and only the page's needs to be seen moving.
+        const pick = sr.querySelector(`[data-ep="${first.id}"]`);
+        const list = pick && pick.closest(".episode-list");
+        if (list) {
+          const head = list.querySelector("thead");
+          list.scrollTop = pick.closest("tr").offsetTop - (head ? head.offsetHeight : 0) - 6;
+          pick.focus({ preventScroll: true });
+        }
+        const panel = sr.querySelector(".panel.examples");
+        if (panel) panel.scrollIntoView({ behavior: smooth, block: "start" });
+      });
     }
 
     mediaURL(row, e, name) {
@@ -1074,17 +1208,27 @@
       );
     }
 
+    /** The action log of a sampled run, as a table: what the agent did at
+     *  each step, why, and any error the action hit. */
     trace(row, e) {
       const steps = e.trace || [];
       if (!steps.length) return null;
-      return h("details", { class: "trace", open: steps.length <= 12 },
+      const errors = steps.some((s) => s.error);
+      return h("details", { class: "trace", open: true },
         h("summary", {}, `Action log · ${steps.length} ${steps.length === 1 ? "step" : "steps"}`),
-        h("ol", { class: "steps" }, steps.map((s) => h("li", { class: s.error ? "step has-error" : "step" },
-          h("span", { class: "step-n", text: String(s.step) }),
-          h("div", { class: "step-body" },
-            s.action ? h("code", { class: "step-action", text: s.action }) : null,
-            s.think ? h("p", { class: "step-think", text: s.think }) : null,
-            s.error ? h("p", { class: "step-error", text: s.error }) : null)))),
+        h("div", { class: "actions-wrap", tabindex: "0", role: "region", "aria-label": "Action log (scrolls)" },
+          h("table", { class: "board actions" },
+            h("thead", {}, h("tr", {}, [
+              ["Step", "the step number, from 0", "num"],
+              ["Action", "the action the agent sent to the browser"],
+              ["Reasoning", "what the agent said before acting (long reasoning is cut)"],
+              errors ? ["Error", "the error the action hit, if any"] : null,
+            ].filter(Boolean).map(headCell))),
+            h("tbody", {}, steps.map((s) => h("tr", { class: s.error ? "has-error" : null },
+              h("td", { class: "num step-n", text: String(s.step) }),
+              h("td", {}, h("code", { class: "step-action", text: s.action || DASH })),
+              h("td", { class: "step-think", text: s.think || DASH }),
+              errors ? h("td", { class: "step-error", text: s.error || "" }) : null))))),
       );
     }
 

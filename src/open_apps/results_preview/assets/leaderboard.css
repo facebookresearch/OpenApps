@@ -953,8 +953,23 @@ table.kv {
   }
 }
 
+/* The episode list scrolls on its own, header pinned, so a long sweep's
+   mistakes never push the selected episode off the page. */
 .episode-list {
   min-width: 0;
+  max-height: 34rem;
+  overflow: auto;
+}
+
+.episodes thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+
+/* The rows of the breakdown slice a mistake count was clicked from. */
+.ep.in-slice > * {
+  background: var(--bad-soft);
 }
 
 .episodes th,
@@ -1174,43 +1189,49 @@ table.kv {
   color: var(--ink-2);
 }
 
-.steps {
-  list-style: none;
-  margin: 0;
-  padding: 0 12px 8px;
-  max-height: 420px;
+/* The action log: a table that scrolls on its own, header pinned. */
+.actions-wrap {
+  max-height: 28rem;
   overflow: auto;
+  border-top: 1px solid var(--line-soft);
 }
 
-.step {
-  display: grid;
-  grid-template-columns: 2.2em 1fr;
-  gap: 8px;
-  padding: 7px 0;
-  border-top: 1px solid var(--line-soft);
+.board.actions th,
+.board.actions td {
+  padding: 7px 12px;
+  vertical-align: top;
+}
+
+.board.actions thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
 }
 
 .step-n {
   font-family: var(--mono);
   font-size: 12px;
   color: var(--muted);
-  text-align: right;
-  padding-top: 1px;
-}
-
-.step-body {
-  min-width: 0;
-  display: grid;
-  gap: 2px;
+  width: 3em;
 }
 
 .step-action {
   overflow-wrap: anywhere;
 }
 
+.board.actions td:has(> .step-action) {
+  min-width: 14em;
+}
+
 .step-think {
   font-size: 13px;
   color: var(--muted);
+  white-space: pre-wrap;
+  min-width: 16em;
+}
+
+.board.actions tr.has-error > * {
+  background: var(--bad-soft);
 }
 
 .step-error {
@@ -1261,9 +1282,171 @@ table.kv {
     display: none;
   }
 
-  .steps {
+  .episode-list,
+  .actions-wrap {
     max-height: none;
+    overflow: visible;
   }
+
+  .tipbox,
+  .tip-btn {
+    display: none;
+  }
+}
+
+/* -- Columns menu, tooltips and mistake jumps --------------------------------- */
+
+.columns-menu {
+  position: relative;
+}
+
+.columns-menu > summary {
+  list-style: none;
+  padding: 4px 12px;
+}
+
+.columns-menu > summary::-webkit-details-marker {
+  display: none;
+}
+
+.columns-menu > summary::after {
+  content: "▾";
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.columns-menu[open] > summary {
+  background: var(--control-hover);
+}
+
+.columns-pop {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 20;
+  width: min(340px, 86vw);
+  display: grid;
+  gap: 2px;
+  padding: 8px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.12);
+}
+
+.col-option {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 10px;
+  align-items: start;
+  padding: 7px 8px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.col-option:hover {
+  background: var(--control-hover);
+}
+
+.col-option input {
+  margin: 3px 0 0;
+  accent-color: var(--sel-bg);
+}
+
+.col-option-text {
+  display: grid;
+  gap: 1px;
+}
+
+.col-option-name {
+  font-size: 13.5px;
+  color: var(--ink);
+}
+
+.col-option-desc {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+.columns-pop .more {
+  justify-self: start;
+  margin: 4px 8px 2px;
+  padding: 4px 0;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* One tooltip for the whole page, placed by the script beside its element. */
+.tipbox {
+  position: fixed;
+  z-index: 1000;
+  max-width: 300px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: var(--sel-bg);
+  color: var(--sel-ink);
+  font-size: 12.5px;
+  line-height: 1.45;
+  white-space: normal;
+  pointer-events: none;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
+}
+
+.tipbox[hidden] {
+  display: none;
+}
+
+th .th-label[data-tip] {
+  text-decoration: underline dotted;
+  text-underline-offset: 4px;
+  text-decoration-color: var(--line);
+  cursor: help;
+}
+
+.tip-btn {
+  appearance: none;
+  display: inline-grid;
+  place-items: center;
+  width: 15px;
+  height: 15px;
+  margin-left: 5px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: none;
+  color: var(--muted);
+  font: italic 600 10px/1 var(--sans);
+  vertical-align: 1px;
+  cursor: help;
+}
+
+/* Only where there is no hover to show the tooltip. */
+@media (hover: hover) {
+  .tip-btn {
+    opacity: 0;
+  }
+
+  th:hover .tip-btn,
+  .tip-btn:focus-visible {
+    opacity: 1;
+  }
+}
+
+.jump {
+  appearance: none;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+
+.jump:hover {
+  text-decoration-style: solid;
 }
 
 /* Results preview: an errored (unscored) episode, and Reproduce's notes and
