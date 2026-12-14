@@ -52,6 +52,14 @@ HOST_DIR="${HOST_DIR:-${CKPT_ROOT}/logs}"
 # Same reason as serve_vllm.sbatch: the sandbox proxy is unreachable from here.
 unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY
 
+# A ~/.ray/auth_token turns on token auth for the cluster `ray start` builds,
+# and a client without RAY_AUTH_MODE=token then fails to connect -- so the GPU
+# check below never sees the cluster and vLLM never reaches it. Exported here,
+# it reaches the srun'd Ray processes and vLLM alike.
+if [ -f "${HOME}/.ray/auth_token" ]; then
+  export RAY_AUTH_MODE="${RAY_AUTH_MODE:-token}"
+fi
+
 mkdir -p "$HOST_DIR" "$HF_HOME"
 
 VLLM_BIN="${VLLM_VENV}/bin/vllm"
