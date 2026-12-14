@@ -323,20 +323,20 @@
     /** Names added in this browser for the open tab. Storage can be off
      *  (private windows, some file:// pages): then they last until reload. */
     addedNames() {
-      if (!this.added) this.added = {};
-      if (!has(this.added, this.suite)) {
+      if (!this.added) this.added = new Map();
+      if (!this.added.has(this.suite)) {
         let names = [];
         try {
           const raw = JSON.parse(localStorage.getItem(TBA_KEY + this.suite) || "[]");
           if (Array.isArray(raw)) names = raw.filter((n) => typeof n === "string" && n.trim());
         } catch (e) { /* no storage */ }
-        this.added[this.suite] = names;
+        this.added.set(this.suite, names);
       }
-      return this.added[this.suite];
+      return this.added.get(this.suite);
     }
 
     saveAdded(names) {
-      this.added[this.suite] = names;
+      this.added.set(this.suite, names);
       try { localStorage.setItem(TBA_KEY + this.suite, JSON.stringify(names)); } catch (e) { /* no storage */ }
     }
 
