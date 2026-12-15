@@ -49,8 +49,8 @@ Contacts is pinned to every task's desktop, so scores are not comparable with
 - **Contacts** (`/contacts`): people with any number of phones and emails, a
   note and a favourite flag. List, card, edit and new forms, delete with a
   confirm step, search, and Copy pills on every number. Layouts `default`
-  (list beside card) and `list_detail` (one pane at a time); content packs
-  for every language and description variation, the misleading ones with
+  (list beside card), `list_detail` (one pane at a time) and `avatar_grid`
+  (a grid of avatar tiles, the card opening over it); content packs for every language and description variation, the misleading ones with
   decoys such as a second "Bob". Scored at `/contacts_all`.
 - **Unknown senders**: a thread from a number not in Contacts shows the
   formatted number and a "Not in your contacts" banner whose Add link opens a

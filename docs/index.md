@@ -177,6 +177,7 @@ layout in play. Every app has `default`, plus:
 | `files` | `icons` | Folder contents as a grid of first-page thumbnails |
 | | `folder_tabs` | Folders as a row of tabs above the toolbar; no side column |
 | `contacts` | `list_detail` | One pane at a time: the list, then a contact on its own page |
+| | `avatar_grid` | Contacts as a page-wide grid of avatar tiles; a card opens over it, as a panel from the right (the whole screen on a phone) |
 | `passwords` | `list_detail` | One pane at a time: the vault list, then an item on its own page |
 | `onlineshop` | `grid` | Product cards in a grid instead of rows |
 | | `compact_table` | Dense, text-only product table |

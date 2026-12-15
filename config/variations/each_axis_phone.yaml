@@ -31,6 +31,6 @@ parallel_tasks:
        "apps/calendar/layout=sidebar_nav", "apps/todo/layout=grouped_sections",
        "apps/messenger/layout=compact_list", "apps/maps/layout=sidebar_left",
        "apps/code_editor/layout=sidebar_right", "apps/start_page/layout=clickable_logos",
-       "apps/files/layout=icons",
+       "apps/contacts/layout=avatar_grid", "apps/files/layout=icons",
        "apps/openbanking/layout=grouped_by_date", "apps/onlineshop/layout=compact_table",
        "device=phone"]
