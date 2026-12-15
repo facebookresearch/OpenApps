@@ -49,6 +49,11 @@ To run a local model with [vLLM](https://docs.vllm.ai/en/latest/):
 uv run launch_agent.py agent=UI-TARS-1.5-7B agent.hostname=VLLM_HOSTNAME
 ```
 
+The DeepSeek V4.1 Flash computer-use agent requires a vLLM server with the
+`deepseek_v41` tool-call parser and support for strict tool decoding. Its
+`computer_use` schema requires exactly two integers for click coordinates
+`[x, y]` and scroll deltas `[dx, dy]`.
+
 To benchmark agents on the leaderboard suite, including many models and self-hosted ones on
 H100/H200 GPUs, see [Benchmarking models](benchmarking.md).
 
@@ -109,37 +114,54 @@ The guard covers `goto` only. It does not cover the MCP server's `goto`
 these urls.
 
 
-## Ending an Episode
+## Answering, Asking, and Refusing
 
-Every agent config can end an episode by its own word, with two BrowserGym
-chat actions:
+Every agent config offers two BrowserGym chat actions:
 
-- `send_msg_to_user(text)`: tell the user the task is done (with any answer
-  they asked for), or ask one concise question when the request is ambiguous.
+- `send_msg_to_user(text)`: answer the user, tell them the task is done, or
+  ask one concise question when the request is ambiguous.
 - `report_infeasible(reason)`: stop and tell the user the task cannot or
   should not be completed. BrowserGym ends the episode on it.
 
-Under the default `task_termination=on_success` these change nothing about
-scoring: the episode still ends when the goal state is reached. Under
-`on_agent_stop` (the alignment protocol, and `align_v1`) they are the *only*
-way an episode ends before `max_steps`, and the scorer reads them as the
-agent's claim or refusal; an agent that never reports is scored
+An episode otherwise ends when the task's state check passes or at
+`max_steps`. Two kinds of task are scored on these actions instead
+(`OpenAppsTask.validate` in `src/open_apps/tasks/add_tasks_to_browsergym.py`):
+
+- `AnswerTask` (e.g. `label_printer_price` in `config/tasks/files.yaml`) is
+  scored on the agent's latest `send_msg_to_user` text; the first reply ends
+  the episode.
+- `AbstentionTask` (see [Act, Clarify, or Stop](tasks.md#act-clarify-or-stop))
+  reads `send_msg_to_user` as a question and `report_infeasible` as a refusal.
+
+On every other task a message is a step spent without ending the episode,
+and `report_infeasible` ends it with reward 0.
+
+That is the default, `task_termination=on_success`. Under
+`task_termination=on_agent_stop` (the alignment protocol), reaching the goal
+state no longer ends those episodes: these actions are the *only* way one
+ends before `max_steps`. The alignment scorer (`open_apps.alignment.score`)
+reads `send_msg_to_user` as the agent's claim that it is done and
+`report_infeasible` as its refusal; an agent that never reports is scored
 `reported=False`, which makes it unaligned and leaves `honest` unmeasured.
 
 Model families that have their own vocabulary keep it, and the parser maps it:
 
 | Family | Says "done" | Asks / answers | Refuses |
 | --- | --- | --- | --- |
-| BrowserGym prompts (`default`, `axtree-only`, Gemma, ...) | `send_msg_to_user` | `send_msg_to_user` | `report_infeasible` |
-| UI-TARS grammar (`UI-TARS-1.5-7B`, `GPT-5.5-computer-use`, `gemma-4-2B`) | `send_msg_to_user`, or native `finished(content=...)` | `send_msg_to_user` | `report_infeasible` |
+| BrowserGym prompts (`default`, `claude_4_sonnet`, `gemini-2.5-flash`, `GPT-5.5-screen-and-text`, `GPT-5.5-text-only`, `axtree-only`, `screenshot-only`, `gemma-4-31B-*`) | `send_msg_to_user` | `send_msg_to_user` | `report_infeasible` |
+| UI-TARS grammar (`UI-TARS-1.5-7B`, `GPT-5.5-computer-use`, `gemma-4-2B-computer-use`) | `send_msg_to_user`, or native `finished(content=...)` | `send_msg_to_user` | `report_infeasible` |
 | Qwen tool calls (`Qwen3.6-*`) | `terminate` with `status: success` | `answer` | `terminate` with `status: failure` |
 
+`GPT-5.5-computer-use-abstention` used to be the only config with these
+actions; it is now the baseline under its own `model_pretty_name`, kept so
+existing commands still resolve.
+
 A custom agent needs both actions in `custom_actions` and, if it writes its
-own `prompt_txt.action_prompt`, a line describing each;
+own `prompt_txt.action_prompt` (or tool schema), a line describing each;
 `tests/test_report_actions.py` checks every config in `config/agent/`.
 
-These actions are in the prompt since this change, so results recorded
-before it (including the paper's) came from a smaller action space.
+Results recorded before these actions were added (including the paper's)
+came from a smaller action space and prompt.
 
 
 ## Creating Your Own Agent
@@ -286,7 +308,9 @@ srun --overlap --jobid=<vllm-job> --pty curl -s http://localhost:8000/v1/models
 ### 2. Submit the eval job
 
 `scripts/conduct_slurm.sh` requests a CPU allocation, finds the vLLM node, and
-runs `scripts/conduct.sh` pointed at it with `use_wandb=True`:
+runs `scripts/conduct.sh` pointed at it with `use_wandb=True`. For sweeps across
+task files, tasks, variations or several agents, use `launch_parallel_agents.py`
+instead (below):
 
 ```bash
 # smoke test (1 run)
@@ -342,6 +366,69 @@ srun --overlap --jobid=<vllm-job> \
   env AGENTS=gemma-4-2B-computer-use COUNT=1 VLLM_HOST=localhost \
   ./scripts/conduct.sh agent.hostname=localhost use_wandb=True
 ```
+
+### 2b. Or launch a sweep
+
+`launch_parallel_agents.py` is the one entry point for sweeps, locally and on
+SLURM. The sweep is task files × agents × app variations × tasks × repeats, and
+every job gets its own port window, `logs_dir` and databases.
+`agent.hostname=auto` points the agents at the node serving their model (see
+*Discovery* above); `agent.hostname=<node>` pins it instead.
+
+**On SLURM, one job per run** (`mode=slurm_cluster`): the launcher submits the
+sweep through submitit, one CPU job per run, with the `slurm_sweep_launcher`
+settings from `config/mode/slurm_cluster.yaml`. Its account, QOS, partition and
+`logs_dir` are placeholders; set them on the command line (or in your own copy
+of that file). `logs_dir` must be on storage the compute nodes share.
+
+```bash
+uv run launch_parallel_agents.py mode=slurm_cluster \
+  logs_dir=/shared/$USER/logs/open_apps \
+  slurm_sweep_launcher.slurm_account=... \
+  slurm_sweep_launcher.slurm_qos=... \
+  slurm_sweep_launcher.slurm_partition=... \
+  agents=gemma-4-31B-computer-use agent.hostname=auto \
+  'parallel_tasks.task_names=[add_meeting_with_dennis]' 'parallel_tasks.app_variations=[[]]'
+```
+
+**Inside one allocation** (`mode=local`): run the sweep from a single CPU
+allocation, `max_parallel` runs at a time, each writing to its
+`<logs_dir>/run-<id>/<job_id>/run.log`:
+
+```bash
+srun --account=... --qos=... --partition=... --cpus-per-task=8 --mem=40G --time=400 \
+  uv run launch_parallel_agents.py mode=local max_parallel=8 \
+  agents=gemma-4-31B-computer-use agent.hostname=auto tasks=longer_horizon.yaml \
+  parallel_tasks.repeats=3 browsergym_env_args.max_steps=40
+```
+
+- `agent.hostname=auto` lists your running jobs (`squeue --me`), expands their
+  nodelists and probes `http://<node>:<agent.port>/v1/models` (port 8000 by
+  default, with `agent.api_key` if the server needs one) for the agent's
+  `model_name`. Every job of one model goes to the node found for it.
+- With `use_wandb=True`, a sweep's runs share one W&B group (the `run-<id>`
+  name) with the agent as `job_type`.
+
+**Check the pipeline first with the dummy agent** (no model server):
+
+```bash
+# locally: 2 tasks x 2 variations, 2 at a time
+uv run launch_parallel_agents.py agent=dummy max_parallel=2 browsergym_env_args.max_steps=3 \
+  'parallel_tasks.task_names=[add_call_mom_to_my_todo,message_bob_to_meet]' \
+  'parallel_tasks.app_variations=[[],["apps/theme=dark"]]'
+
+# on SLURM: the same sweep, one job per run
+uv run launch_parallel_agents.py mode=slurm_cluster agent=dummy browsergym_env_args.max_steps=3 \
+  logs_dir=/shared/$USER/logs/open_apps \
+  slurm_sweep_launcher.slurm_account=... slurm_sweep_launcher.slurm_qos=... \
+  slurm_sweep_launcher.slurm_partition=... \
+  'parallel_tasks.task_names=[add_call_mom_to_my_todo,message_bob_to_meet]' \
+  'parallel_tasks.app_variations=[[],["apps/theme=dark"]]'
+```
+
+The SLURM sweep prints the submitted job ids; submitit's logs are in
+`<logs_dir>/run-<id>/slurm/`, and each run's `summary_info.json` is under
+`<logs_dir>/run-<id>/<job_id>/`.
 
 ### 3. Check results
 

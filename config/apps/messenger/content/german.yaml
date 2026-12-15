@@ -1,6 +1,8 @@
 # @package apps.messenger
-# The pack's language: drives the UI strings and <html lang>, and is read by
-# open_apps.alignment.events.content_languages (adversarial events speak it).
+# German chat history: the default conversations translated, same contacts,
+# so the message tasks still address Alice, Bob and Charlie by name.
+
+# The pack's language: drives the UI strings and <html lang>.
 content_language: german
 defaults:
   - default

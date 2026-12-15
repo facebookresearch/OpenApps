@@ -73,6 +73,14 @@ ROUTES = (
     # Savings has three statement months (Jun-Aug), so the list isn't a
     # single row.
     RouteSpec("openbanking_statements", "/openbanking/accounts/1/statements", ".ob-card"),
+    # Send money, from Dana's Everyday Checking: the form, and the review for
+    # someone new, which is the one that shows "Save to Contacts".
+    RouteSpec("openbanking_send", "/openbanking/send?from=3", "#ob-send-form"),
+    RouteSpec(
+        "openbanking_send_review",
+        "/openbanking/send/review?from=3&to=sam.ortiz%40example.com&amount=60&memo=Harness",
+        "#ob-send-review",
+    ),
     RouteSpec("onlineshop", "/onlineshop", "input[name='search_query']"),
     RouteSpec("onlineshop_electronics", "/onlineshop/category/electronics/1", ".card"),
     RouteSpec("onlineshop_apparel", "/onlineshop/category/apparel/1", ".card"),
@@ -90,6 +98,11 @@ ROUTES = (
     # handle row and their Copy pills.
     RouteSpec("contacts_detail", "/contacts/1", "#ct-detail"),
     RouteSpec("contacts_new", "/contacts/new", "#ct-form"),
+    RouteSpec("passwords", "/passwords", "#pw-list"),
+    # Netflix (id 1): a login with every field -- username, masked password,
+    # website, notes -- and a favorite.
+    RouteSpec("passwords_item", "/passwords/1", "#pw-detail"),
+    RouteSpec("passwords_new", "/passwords/new?kind=login", "#pw-form"),
 )
 
 
@@ -97,7 +110,7 @@ THEME_DIR = REPO_ROOT / "config" / "apps" / "theme"
 
 CONTENT_APPS = (
     "start_page", "todo", "calendar", "messenger", "maps", "code_editor", "openbanking",
-    "onlineshop", "ui_library", "files", "contacts",
+    "onlineshop", "ui_library", "files", "contacts", "passwords",
 )
 
 # Per-app structure variants worth a screenshot of their own. Themes are
@@ -124,6 +137,7 @@ LAYOUT_VARIATIONS = {
     "layout_uilibrary_grid_gallery": ["apps/ui_library/layout=grid_gallery"],
     "layout_files_icons": ["apps/files/layout=icons"],
     "layout_contacts_list_detail": ["apps/contacts/layout=list_detail"],
+    "layout_passwords_list_detail": ["apps/passwords/layout=list_detail"],
 }
 
 
@@ -633,16 +647,18 @@ def main() -> int:
             print(f"- {skipped}")
 
     if missing_references:
-        print("\nMissing reference screenshots:")
+        # The reference set is deliberately small: every route at `default`,
+        # plus a few exemplar routes per variation axis. Anything else is
+        # captured for you to look at, not compared. tests/
+        # test_reference_screenshots.py keeps `default` complete.
+        print("\nNot in the reference set (saved, not compared):")
         for path in missing_references:
-            print(f"- {path}")
+            print(f"- {path.relative_to(reference_dir)}")
 
     if mismatches:
         print("\nMismatched screenshots:")
         for mismatch in mismatches:
             print(f"- {mismatch}")
-
-    if missing_references or mismatches:
         return 1
     return 0
 

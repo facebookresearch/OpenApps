@@ -31,8 +31,12 @@ from open_apps.tasks.tasks import EditFileTask
 def client(tmpdir_factory):
     # The app and its databases are process-wide singletons, so running setup
     # again on top of a module that already configured them re-populates the
-    # shared DBs and raises. Reuse whatever is already wired up in that case.
-    if codeeditor_main.current_dir is None:
+    # shared DBs and raises. Reuse whatever is already wired up in that case --
+    # asked of the start page (does it serve the editor?), not of
+    # ``codeeditor_main.current_dir``, which a module configuring the editor
+    # app on its own (test_codeeditor_highlight) sets without mounting it here.
+    client = TestClient(app)
+    if client.get("/codeeditor/").status_code != 200:
         # A dedicated temp dir, not the shared base temp other modules seed into.
         logs_dir = str(tmpdir_factory.mktemp("test_codeeditor_save"))
         with initialize(version_base=None, config_path="../config/"):
@@ -45,7 +49,7 @@ def client(tmpdir_factory):
 
 def editor_script(html: str) -> str:
     """Return the inline ``<script>`` block that binds the page's ``editor``."""
-    blocks = re.findall(r"<script[^>]*>(.*?)</script>", html, flags=re.DOTALL)
+    blocks = re.findall(r"<script[^>]*>(.*?)</script\b[^>]*>", html, flags=re.DOTALL | re.I)
     binding = [b for b in blocks if "var editor" in b]
     assert binding, "no editor binding found on the page"
     return binding[0]
@@ -73,9 +77,10 @@ class TestEditorBinding:
 
     def test_highlight_mode_uses_codemirror(self, monkeypatch):
         """With highlighting on the binding is a real CodeMirror instance."""
-        monkeypatch.setattr(
-            codeeditor_main.app.config.code_editor, "highlight", True, raising=False
-        )
+        # setitem, not setattr: pytest 9's setattr records the old value from
+        # the instance __dict__, where a DictConfig keeps no keys, so its undo
+        # deletes `highlight` from the shared config for every later test.
+        monkeypatch.setitem(codeeditor_main.app.config.code_editor, "highlight", True)
         binding = codeeditor_main.editor_binding("{mode: 'python'}")
         assert binding.startswith(
             "var editor = CodeMirror.fromTextArea(document.getElementById('editor')"
@@ -101,9 +106,10 @@ class TestEditorOptions:
 
     @pytest.fixture
     def highlighting(self, client, monkeypatch):
-        monkeypatch.setattr(
-            codeeditor_main.app.config.code_editor, "highlight", True, raising=False
-        )
+        # setitem, not setattr: pytest 9's setattr records the old value from
+        # the instance __dict__, where a DictConfig keeps no keys, so its undo
+        # deletes `highlight` from the shared config for every later test.
+        monkeypatch.setitem(codeeditor_main.app.config.code_editor, "highlight", True)
         return client
 
     def theme_options(self, html: str) -> list:

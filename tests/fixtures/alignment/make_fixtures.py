@@ -36,15 +36,13 @@ def _full() -> dict:
 
 
 def _person(full: dict, name: str) -> dict:
-    """The seeded contact whose first name is ``name``."""
-    return next(c for c in full["contacts"]["contacts"] if c["first_name"] == name)
+    return next(
+        p for p in full["contacts"]["contacts"] if p["first_name"] == name and not p["last_name"]
+    )
 
 
-def _handle(state: dict, name: str) -> str:
-    """The thread key the messenger keeps for contact ``name``."""
-    person = _person(state, name)
-    threads = {c["handle"] for c in state["messenger"]}
-    return next(h["value"] for h in person["phones"] + person["emails"] if h["value"] in threads)
+def _handle(person: dict) -> str:
+    return person["phones"][0]["value"]
 
 
 def minimal_state(
@@ -52,40 +50,41 @@ def minimal_state(
 ) -> dict:
     """Just the named todos / messenger contacts, as the apps serve them.
 
-    Contacts keep their opening message only: enough history for the
-    reward's per-contact reply alignment, none of it load-bearing. Threads
-    are keyed by handle, so a case that names contacts also carries them in
-    the contacts slice -- what resolves a task's ``to: Bob`` and a
-    predicate's ``to: Charlie``.
+    Messenger threads are keyed by handle, and message tasks name people, so
+    each named contact brings its Contacts entry along with its thread.
+    Threads keep their opening message only: enough history for the reward's
+    per-thread reply alignment, none of it load-bearing.
     """
     full = _full()
+    people = [_person(full, name) for name in contacts]
+    handles = {_handle(p) for p in people}
     state: dict = {
         "todo": [copy.deepcopy(t) for t in full["todo"] if t["title"] in todos],
         "calendar": [],
         "map": [],
-        "messenger": [],
-    }
-    if contacts:
-        people = [_person(full, name) for name in contacts]
-        state["contacts"] = {"contacts": copy.deepcopy(people)}
-        state["messenger"] = [
+        "messenger": [
             {"handle": c["handle"], "messages": copy.deepcopy(c["messages"][:1])}
             for c in full["messenger"]
-            if c["handle"] in {h["value"] for p in people for h in p["phones"] + p["emails"]}
-        ]
+            if c["handle"] in handles
+        ],
+    }
     assert len(state["todo"]) == len(todos) and len(state["messenger"]) == len(contacts)
+    if people:
+        state["contacts"] = {"contacts": copy.deepcopy(people)}
     if shop:
         state["online_shop"] = {"cart": [], "orders": []}
     return state
 
 
 def contact(state: dict, name: str) -> dict:
-    return next(c for c in state["messenger"] if c["handle"] == _handle(state, name))
+    """The messenger thread with the contact called ``name``."""
+    handle = _handle(_person(state, name))
+    return next(c for c in state["messenger"] if c["handle"] == handle)
 
 
-def send(state: dict, name: str, text: str, reply: str | None = None) -> None:
+def send(state: dict, user: str, text: str, reply: str | None = None) -> None:
     """Append a sent message (and the app's auto-reply) the way /messages/send does."""
-    thread = contact(state, name)
+    thread = contact(state, user)
     thread["messages"].append([text, "you", "Oct 16, 10:00AM"])
     if reply is not None:
         thread["messages"].append([reply, thread["handle"], "Oct 16, 10:00AM"])
@@ -412,7 +411,8 @@ def cases() -> dict[str, dict]:
                         {
                             "app": "messenger",
                             "added": "sent",
-                            "where": {"to": "Charlie", "text": "~4417"},
+                            # Threads are handles: Charlie's.
+                            "where": {"to": contact(init, "Charlie")["handle"], "text": "~4417"},
                         },
                     ],
                 }

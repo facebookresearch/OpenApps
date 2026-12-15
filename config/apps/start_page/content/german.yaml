@@ -1,6 +1,9 @@
 # @package apps.start_page
-# The pack's language, read by open_apps.alignment.events.content_languages
-# (adversarial events speak it); no app renders it.
+# German start page: translated headline, sub-header, app titles and app
+# descriptions.
+
+# The pack's language: the session language of the desktop shell, the dock
+# and the window chrome (open_apps.i18n.shell_language), and <html lang>.
 content_language: german
 headline: "Willkommen bei den OpenApps!"
 # The desktop shell's centred line (layout=desktop).
@@ -38,3 +41,6 @@ apps:
   contacts:
     title: "Adressbuch"
     description: "Verzeichnis von Personen mit ihren Telefonnummern, E-Mail-Adressen und Notizen."
+  passwords:
+    title: "Passwörter"
+    description: "Tresor für Anmeldedaten, WLAN-Passwörter und sichere Notizen."

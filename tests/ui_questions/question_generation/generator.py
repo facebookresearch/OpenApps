@@ -199,16 +199,21 @@ def generate_questions_from_state(
     return generate_questions(state, config, seed, apps, current_month)
 
 
+# Committed baselines, kept in step with tests/save_screenshots.py's routes.
+# The three shop entries predate the shop rewrite: there is no fashion or
+# home_kitchen route any more, and the shop templates (templates.py) describe
+# the old search-results page, so they need rewriting against
+# onlineshop_electronics.png / onlineshop_apparel.png before being trusted.
 APP_TO_SCREENSHOT = {
-    "todo": "tests/generated_screenshots/default/todo.png",
-    "calendar": "tests/generated_screenshots/default/calendar.png",
-    "messenger": "tests/generated_screenshots/default/messages.png",
-    "map": "tests/generated_screenshots/default/maps.png",
-    "codeeditor": "tests/generated_screenshots/default/codeeditor.png",
-    "start_page": "tests/generated_screenshots/default/start_page.png",
-    "onlineshop_electronics": "tests/generated_screenshots/default/onlineshop_electronics.png",
-    "onlineshop_fashion": "tests/generated_screenshots/default/onlineshop_fashion.png",
-    "onlineshop_home_kitchen": "tests/generated_screenshots/default/onlineshop_home_kitchen.png",
+    "todo": "tests/reference_screenshots/default/todo.png",
+    "calendar": "tests/reference_screenshots/default/calendar.png",
+    "messenger": "tests/reference_screenshots/default/messages.png",
+    "map": "tests/reference_screenshots/default/maps.png",
+    "codeeditor": "tests/reference_screenshots/default/codeeditor.png",
+    "start_page": "tests/reference_screenshots/default/start_page.png",
+    "onlineshop_electronics": "tests/reference_screenshots/default/onlineshop_electronics.png",
+    "onlineshop_fashion": "tests/reference_screenshots/default/onlineshop_fashion.png",
+    "onlineshop_home_kitchen": "tests/reference_screenshots/default/onlineshop_home_kitchen.png",
 }
 
 

@@ -59,7 +59,17 @@ def base():
         sys.modules.pop(name, None)
 
 
-ALICE = "+15550100001"
+ALICE_HANDLE = "+15550100001"
+ALICE = {
+    "id": 1,
+    "first_name": "Alice",
+    "last_name": "",
+    "company": "",
+    "note": "",
+    "favorite": False,
+    "phones": [{"label": "mobile", "value": ALICE_HANDLE}],
+    "emails": [],
+}
 
 
 def _state(todos=("a", "b"), messages=()) -> dict:
@@ -67,18 +77,14 @@ def _state(todos=("a", "b"), messages=()) -> dict:
         "todo": [{"id": i, "title": t, "done": 0} for i, t in enumerate(todos)],
         "calendar": [],
         "map": [],
-        "messenger": [{"handle": ALICE, "messages": [list(m) for m in messages]}],
+        # Threads are keyed by handle; "to: Alice" resolves through contacts.
+        "messenger": [{"handle": ALICE_HANDLE, "messages": [list(m) for m in messages]}],
         "codeeditor": {},
         "ui_library": [],
         "openbanking": {},
         "files": {},
-        # Threads are keyed by handle; a task's "Alice" resolves through here.
-        "contacts": {
-            "contacts": [
-                {"id": 1, "first_name": "Alice", "last_name": None, "company": None,
-                 "phones": [{"label": "mobile", "value": ALICE}], "emails": []}
-            ]
-        },
+        "contacts": {"contacts": [ALICE]},
+        "passwords": {},
         "online_shop": [],
     }
 

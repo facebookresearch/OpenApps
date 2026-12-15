@@ -60,11 +60,65 @@ Contacts is pinned to every task's desktop, so scores are not comparable with
   name, each with casual, formal and unrelated-context phrasings. Kept out of
   `all_tasks`, like the OpenBanking set.
 - Known sender names in the messenger link to their contact card.
+- **Send money** in OpenBanking: a Send money link on every deposit account
+  opens a form (from, to, amount, memo), a review, and a confirm. The payee is
+  an email address or a phone number; the To field searches Contacts, a
+  contact's name pays their handle, and paying someone new can save them to
+  Contacts on the review step. The amount is read in either separator style
+  ("18,50" is $18.50, "1.850,00" is $1,850.00) and the field reformats to
+  what will be sent. A payment posts at once, dated on the pinned
+  `as_of_date`, and lowers the account's balances, as a "Payment to {name}"
+  row (translated in the German and Mandarin packs). Ledger rows gain
+  `counterparty` and `memo` (null except on payments).
+- **EVERYDAY CHECKING (...4417)**, Dana Reyes's own account, appended after
+  the three business accounts in every content pack. Their ids and figures
+  are unchanged.
+- **Payment tasks** (`tasks=payments`): pay September's rent from the lease in
+  Files (with a decoy landlord in the misleading Contacts pack), send Bob $18
+  by name, and pay someone new and save them, each with three phrasings.
+  `SendMoneyTask` scores the payee exactly and accepts any of a named
+  contact's handles. Kept out of `all_tasks`.
+- **OpenPasswords** (`/passwords`): a password manager in the style of
+  1Password or Dashlane. Logins, Wi-Fi networks and secure notes in one
+  vault, with a category sidebar, search, favourites, masked passwords with
+  Reveal, Copy pills, new/edit forms, and a Recently Deleted bin emptied only
+  by deleting permanently. Layouts `default` (sidebar, list and item) and
+  `list_detail` (one pane at a time); content packs for every language and
+  description variation, the misleading one with decoys such as a second
+  "Mail". In the all-apps launcher but not docked by default, and pinnable.
+  Scored at `/passwords_all`, which the agent's `goto` refuses.
+- **Password tasks** (`tasks=passwords`): add, edit and delete items
+  (`AddPasswordTask`, `EditPasswordTask`, `DeletePasswordTask`), each with
+  casual, formal and unrelated-context phrasings. Kept out of `all_tasks`,
+  like the OpenBanking set.
+- `pinned_by_default: false` on a start-page inventory entry keeps that app
+  out of `desktop.pinned: all`.
 
 ### Changed
 
 - `AppStateComparison` compares the files slice exactly (no fuzzy matching on
   file names).
+- `AppStateComparison` pairs payments before diffing, by exact payee, and
+  ignores a payment's date, description, type, memo and running balance, so a
+  payment scores the same under every language pack. Null
+  `counterparty`/`memo` keys are dropped, so targets that predate them match.
+- Contacts' New Contact form and the bank's Save to Contacts share one insert
+  path (`contacts_app.add_contact`).
+- **Nothing in OpenBanking is pending.** A card charge from a shop checkout
+  (and its overlimit notice, or a declined authorization) posts at once, dated
+  on the pinned `as_of_date` with the card's running balance, like a payment.
+  The seeded real-time transfer on BUS COMPLETE CHK is dated Aug 26, 2026 with
+  its balance (no account figure changes), so it now appears on August's
+  statement. Purchase targets predict the row's date (`posting_date`, which
+  german/mandarin runs override) and balance; a seeded row without a date or
+  balance is refused at launch. `note_pending_transfer_in_calendar_and_todo`
+  becomes `note_realtime_transfer_in_calendar_and_todo`, with the same answer.
+- `AppStateComparison` compares password-manager usernames, passwords and
+  secure-note text exactly, so a near-miss secret cannot pass on string
+  similarity.
+- `/environment_variables` leaves the seeded password vault out of the config
+  it serves; an agent can open that page.
+- Parallel sweeps launch OpenPasswords (`config_parallel_tasks*.yaml`).
 - Purchase targets expect one new receipt in Files; a declined card expects
   none.
 - Parallel sweeps launch Files (`config_parallel_tasks*.yaml`).
@@ -90,13 +144,45 @@ Contacts is pinned to every task's desktop, so scores are not comparable with
 - Messenger content packs moved to the handle-keyed `threads:` / `groups:`
   format. A pack still using the old name-keyed `chat_history` is refused at
   launch, with the new shape in the error.
+- **Git history rewritten without `tests/generated_screenshots/`**, the
+  `save_screenshots.py` output untracked in #144. Every commit SHA changed;
+  file contents are otherwise identical, short SHAs quoted in commit messages
+  were updated to match, and `v1.0-paper` points at its rewritten commit. A
+  fresh clone is about 40 MB instead of about 190 MB. A clone made before the
+  rewrite cannot pull: clone again, and carry over unpushed work with
+  `git cherry-pick` or `git format-patch` / `git am`.
+- **Reference screenshots are a canonical set.** `tests/reference_screenshots/`
+  holds every route at `default`, eight representative routes each at
+  `theme_dark` and `german`, and todo at `layout_kanban_board` (45 images;
+  it was 5, and 3 had names the harness no longer produces, so only todo and
+  maps were ever compared). `tests/test_reference_screenshots.py` keeps
+  `default` covering every route, with each image named after a real route
+  and variation and at the capture size. UI questions read
+  `tests/reference_screenshots/default/`. `TESTING.md` says how to refresh a
+  baseline.
+- `tests/generated_screenshots/` is no longer tracked: it is
+  `save_screenshots.py` output (403 PNGs, 58.7 MB) and is now gitignored.
+- The shop UI question templates are stale: they describe the search-results
+  page from before the shop rewrite, and the `fashion` / `home_kitchen`
+  routes no longer exist. They are flagged in `templates.py` until rewritten.
 
 ### Fixed
 
+- `uv run launch.py device=phone` opens a window exactly the phone's width.
+  Chromium won't make a tabbed window narrower than about 500px, so the
+  390px phone sat beside a ~110px blank strip; phone and tablet previews
+  now open as a popup window, which has no such floor.
 - Parallel sweeps launch every app: `config_parallel_tasks*.yaml` now include
   Contacts, and the goal-variation sweep includes `apps/theme` like
   `config.yaml` does, so its runs may differ from earlier ones.
 - The todo "Add button" UI question's answer is the new-todo input row.
+- `mode=slurm_cluster` sweeps submit again. setuptools 82 removed
+  `pkg_resources`, which submitit 1.5.3 imported when submitting, so every
+  cluster sweep stopped with `ModuleNotFoundError` before submitting a job.
+  submitit is now 1.5.4.
+- `save_screenshots.py` exits 1 only on a mismatch. A capture with no
+  reference is listed as saved but not compared, instead of failing every
+  run on 23 missing references.
 
 ## [2.0.0] - 2026-10-23
 

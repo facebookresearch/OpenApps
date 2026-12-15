@@ -11,13 +11,14 @@ from pathlib import Path
 
 from starlette.testclient import TestClient
 
-from open_apps.state import STATE_ENDPOINTS as _STATE_ENDPOINTS
+from open_apps import state as _state
 
 CONFIG_DIR = Path(__file__).resolve().parent.parent / "config"
 
-# The endpoints open_apps.state.get_current_state reads, keyed the same way
-# (taken from it, so a new app's slice cannot be missing here).
-STATE_ENDPOINTS = dict(_STATE_ENDPOINTS)
+# The endpoints open_apps.state.get_current_state reads, keyed the same way.
+# Taken from there rather than copied, so a new app's slice (Contacts, which
+# message tasks resolve names through) is captured here too.
+STATE_ENDPOINTS = dict(_state.STATE_ENDPOINTS)
 
 
 def compose(overrides: list[str], config_name: str = "config"):
@@ -52,9 +53,8 @@ def state_of(client: TestClient) -> dict:
     out = {}
     for key, path in STATE_ENDPOINTS.items():
         response = client.get(path)
-        out[key] = response.json() if response.status_code == 200 else []
-    for key in ("openbanking", "files", "contacts"):
-        out[key] = out[key] or {}
+        empty = {} if key in _state._DICT_STATE_KEYS else []
+        out[key] = response.json() if response.status_code == 200 else empty
     return out
 
 

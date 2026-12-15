@@ -10,7 +10,8 @@ Files is the one app that can never be absent (``require_files``); the shop
 is the only one that can. Two independent things switch the shop off:
 
 * ``apps.onlineshop.enable=False`` -- hidden on purpose;
-* a ``content`` pack with no ``products`` (``apps/onlineshop/content=default``)
+* a ``content`` pack with no products, inline or by ``catalog``
+  (``apps/onlineshop/content=default``)
   -- nothing to sell, so it is absent rather than an empty storefront.
 
 Either way its routes are not registered, so anything that lists apps (start
@@ -50,12 +51,13 @@ def onlineshop_has_catalog(apps_cfg) -> bool:
     """Whether the selected ``content`` pack has any products.
 
     The catalog belongs to the pack, not the app: the default ``webshop`` pack
-    has 999 products and the chrome-only ``default`` pack has none.
+    has 999 products (named by ``catalog``, read from a JSON file -- see
+    :mod:`open_apps.apps.shop_catalog`) and the chrome-only ``default`` pack
+    has none.
     """
-    shop_cfg = getattr(apps_cfg, "onlineshop", None)
-    if shop_cfg is None:
-        return False
-    return bool(shop_cfg.get("products"))
+    from open_apps.apps.shop_catalog import has_products
+
+    return has_products(getattr(apps_cfg, "onlineshop", None))
 
 
 def onlineshop_unavailable_reason(apps_cfg) -> str | None:
@@ -84,8 +86,9 @@ def onlineshop_is_served(apps_cfg) -> bool:
 def task_needs_onlineshop(task_cfg) -> bool:
     """Whether a task config refers to the shop anywhere.
 
-    Matches the app key (``target_app: onlineshop``, a ``/onlineshop`` URL) and
-    the state key rewards read (``online_shop``). Deliberately broad: a false
+    Matches the app key (``target_app: onlineshop``, a ``/onlineshop`` URL),
+    the state key rewards read (``online_shop``), and the classes that check
+    out in the shop (``BuyWithCardTask``), anywhere in a composite. Deliberately broad: a false
     positive costs one clear error at launch, a false negative costs a whole
     agent run spent looking for an app that is not there.
     """
@@ -97,4 +100,14 @@ def task_needs_onlineshop(task_cfg) -> bool:
         else task_cfg
     )
     text = repr(container)
-    return "onlineshop" in text or "online_shop" in text
+    if "onlineshop" in text or "online_shop" in text:
+        return True
+    # A purchase task names neither -- only a SKU and a card -- but checks out
+    # in the shop. Imported here: open_apps.task_apps imports this module.
+    from open_apps.task_apps import TASK_CLASS_APPS
+
+    return any(
+        f".{cls}'" in text
+        for cls, apps in TASK_CLASS_APPS.items()
+        if "onlineshop" in apps
+    )

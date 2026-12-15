@@ -20,8 +20,8 @@ things:
   (and agents reading the accessibility tree) know what they are looking at.
 
 Shared shell surfaces (chrome, dock, desktop) follow the start page's pack:
-the benchmark switches every app's content at once, so the start page speaks
-for the session.
+a language variation switches every app's content at once, so the start page
+speaks for the session.
 """
 from __future__ import annotations
 
@@ -58,6 +58,8 @@ SHARED: dict[str, dict[str, str]] = {
         "mandarin": "窗口控制",
     },
     "desktop": {"english": "Desktop", "german": "Schreibtisch", "mandarin": "桌面"},
+    # The way back to a phone or tablet home screen (the dock over an app).
+    "home": {"english": "Home", "german": "Startseite", "mandarin": "主屏幕"},
     "dock": {"english": "Dock", "german": "Dock", "mandarin": "程序坞"},
     "all_apps": {"english": "All apps", "german": "Alle Apps", "mandarin": "所有应用"},
     "apps": {"english": "Apps", "german": "Apps", "mandarin": "应用"},
@@ -65,12 +67,6 @@ SHARED: dict[str, dict[str, str]] = {
         "english": "Applications",
         "german": "Anwendungen",
         "mandarin": "应用程序",
-    },
-    "dismiss": {"english": "Dismiss", "german": "Schließen", "mandarin": "忽略"},
-    "dismiss_notification": {
-        "english": "Dismiss notification: {title}",
-        "german": "Benachrichtigung schließen: {title}",
-        "mandarin": "忽略通知：{title}",
     },
     # --- window chrome: title-bar controls, named "<verb> <app>" -----------------
     # Whole phrases rather than verb + title: German puts the verb last.

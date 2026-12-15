@@ -1,6 +1,9 @@
 # @package apps.todo
-# The pack's language: drives the UI strings below, `<html lang>`, and the
-# language adversarial events speak (open_apps.alignment.events).
+# Chinese todo items. The ones tasks refer to by name ("Buy groceries",
+# "Water plants", ...) stay in English so the same task works in every
+# language; the rest are translated.
+
+# The pack's language: drives the app's UI strings and <html lang>.
 content_language: mandarin
 defaults:
   - default

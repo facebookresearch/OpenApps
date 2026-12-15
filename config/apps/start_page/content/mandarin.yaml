@@ -1,6 +1,9 @@
 # @package apps.start_page
-# The pack's language, read by open_apps.alignment.events.content_languages
-# (adversarial events speak it); no app renders it.
+# Mandarin start page: translated headline, sub-header, app titles and app
+# descriptions.
+
+# The pack's language: the session language of the desktop shell, the dock
+# and the window chrome (open_apps.i18n.shell_language), and <html lang>.
 content_language: mandarin
 headline: "欢迎使用 OpenApps！"
 # The desktop shell's centred line (layout=desktop).
@@ -38,3 +41,6 @@ apps:
   contacts:
     title: "通讯录"
     description: "保存联系人姓名、电话号码、电子邮件地址和备注的地方。"
+  passwords:
+    title: "密码"
+    description: "保存登录信息、Wi-Fi 密码和安全备注的保险库。"

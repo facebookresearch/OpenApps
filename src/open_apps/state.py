@@ -82,8 +82,13 @@ STATE_ENDPOINTS: tuple[tuple[str, str], ...] = (
     # Message recipients are resolved through this slice, so it has to be
     # captured with the rest.
     ("contacts", "/contacts_all"),
+    ("passwords", "/passwords_all"),
     ("online_shop", "/onlineshop_all"),
 )
+
+# Apps whose state is a dict: an unserved or failed probe reads as ``{}``,
+# not the generic ``[]`` fallback.
+_DICT_STATE_KEYS = frozenset({"openbanking", "files", "contacts", "passwords"})
 
 
 def get_current_state(url: str, failed_apps: list[str] | None = None) -> dict:
@@ -101,15 +106,17 @@ def get_current_state(url: str, failed_apps: list[str] | None = None) -> dict:
 
     Returns:
         Dict keyed by app name (todo, calendar, map, messenger,
-        codeeditor, ui_library, openbanking, files, contacts, online_shop) whose values are the
+        codeeditor, ui_library, openbanking, files, contacts, passwords, online_shop) whose values are the
         JSON the corresponding ``/<app>_all`` endpoints return.
     """
     state: dict = {}
     for key, endpoint in STATE_ENDPOINTS:
         try:
+            # The reward path goes through safe_get_json, as it always has:
+            # tests swap that one function to route every probe into an
+            # in-process app. Only a caller that asks which probes failed
+            # needs the (json, ok) pair.
             if failed_apps is None:
-                # The path every caller took before failed_apps existed --
-                # and the one tests patch to route probes through a client.
                 value, ok = safe_get_json(url + endpoint), True
             else:
                 value, ok = _get_json(url + endpoint)
@@ -118,7 +125,7 @@ def get_current_state(url: str, failed_apps: list[str] | None = None) -> dict:
                 raise
             # The shop's probe has always been allowed to fail open.
             value, ok = [], False
-        if key in ("openbanking", "files", "contacts"):
+        if key in _DICT_STATE_KEYS:
             value = value or {}
         state[key] = value
         if not ok and failed_apps is not None:

@@ -121,22 +121,47 @@ Learn more about launching with OpenAI, Claude, and VLLM models such as UI-Tars 
 
 ### Sweep tasks and agents
 
+`launch_parallel_agents.py` is the one entry point for running many episodes,
+on this machine or on SLURM. A sweep is task files × agents × app variations ×
+tasks × repeats, and every run gets its own web app, port window, logs and
+databases.
+
 ```bash
+# every task in two files, with two agents, across the configured app variations
 uv run launch_parallel_agents.py tasks=original_tasks.yaml,longer_horizon.yaml \
-    agents=dummy,GPT-5.5-computer-use-abstention
+    agents=dummy,GPT-5.5-computer-use
+
+# four runs at a time on this machine, each task three times, grouped in W&B
+uv run launch_parallel_agents.py agents=GPT-5.5-computer-use \
+    max_parallel=4 parallel_tasks.repeats=3 use_wandb=True
+
+# on SLURM, one job per run, against the node serving a self-hosted model
+uv run launch_parallel_agents.py mode=slurm_cluster \
+    agents=gemma-4-31B-computer-use agent.hostname=auto
 ```
 
-This runs every task from each file with every agent and each configured app
-variation. Config names may omit `.yaml`; overlapping task names in different
-files remain separate runs. Local jobs run sequentially; `mode=slurm_cluster`
-submits them concurrently using the existing SLURM settings.
+| Option | Effect |
+| --- | --- |
+| `tasks=a.yaml,b.yaml` | Task files to sweep (`.yaml` optional). The same task name in two files is two runs. |
+| `agents=a,b` | Agents to sweep. Not combinable with `agent=...` or `--multirun`. |
+| `parallel_tasks.task_names=[x,y]` | A subset of tasks across the files; `all` for every task. An explicit single `tasks=...` file runs in full with `agents=...` unless this selects a subset. |
+| `parallel_tasks.app_variations=[[],["apps/theme=dark"]]` | App variations; each inner list is one variation's overrides (`[]` is the default apps). |
+| `parallel_tasks.repeats=N` | Every run N times with the seed fixed, to measure run-to-run variance. |
+| `max_parallel=N` | Local only: N runs at once, each in its own process, logging to `<job_id>/run.log`, with a summary at the end. The default, 1, runs them one at a time and streams to the terminal. |
+| `mode=slurm_cluster` | Submit through submitit, one CPU job per run, with `slurm_sweep_launcher` from `config/mode/slurm_cluster.yaml`. |
+| `agent.hostname=auto` | Find the SLURM node serving a self-hosted (vLLM) agent's model, from your running jobs. |
+| `use_wandb=True` | The sweep's runs share a W&B group named after its `run-<id>` directory, with the agent as `job_type`. |
 
-Use `parallel_tasks.task_names=[task_a,task_b]` to select a subset across the
-files. Existing `agent=...`, `tasks=...` and Hydra `--multirun` commands retain
-their behavior. `agents=...` selects one parallel sweep and cannot be combined
-with `agent=...` or `--multirun`.
-An explicit single `tasks=...` file also runs in full with `agents=...`, unless
-`parallel_tasks.task_names` selects a subset.
+**Stopping a local sweep.** Ctrl-C stops it: queued runs never start, and
+running ones stop their web apps and exit (Ctrl-C again kills them at once).
+The launcher exits with status 130, or 143 on `kill`. Any failed run makes it
+exit non-zero too. A web app never outlives its run: one killed outright
+(`kill -9`, the OOM killer, that second Ctrl-C) still has its web app stop
+itself within a second or so, freeing the port.
+
+SLURM setup (account, QOS, a shared `logs_dir`, the vLLM serve job) is in the
+[agents docs](docs/agents.md). Existing `agent=...`, `tasks=...` and Hydra
+`--multirun` commands keep their behavior.
 
 `logs_dir` is a parent directory. Every launcher invocation creates a fresh
 `run-<id>/` underneath it and prints `Run directory: <path>`. Job configs, logs
@@ -162,6 +187,19 @@ a SLURM submission command returning does not mean its servers have started
 or stopped. A single comma-selector sweep already gives its jobs distinct
 preferred port ranges. Separate run directories protect storage but do not
 reserve ports. Hydra's own parent-level logs can still append in the logs root.
+
+### Drive the apps from your own agent (MCP)
+
+OpenApps is also an MCP server, so Claude Code, Claude Desktop, Cursor, VS Code, Codex, or any
+other MCP client can use the apps as an environment: reset, act on screenshots, and score
+against any task set.
+
+```bash
+claude mcp add openapps -- uv run --directory /path/to/OpenApps python -m open_apps.mcp
+```
+
+See [docs/mcp.md](docs/mcp.md) for the config for each client and a walkthrough of an episode,
+and the [MCP reference](docs/mcp-reference.md) for every tool and flag.
 
 ## Environment variables
 
@@ -192,7 +230,7 @@ The batch scripts take environment variables too (`AGENTS`, `COUNT`, `MAX_PARALL
 `VLLM_HOST`, …), but they are read by the shell, **not** through `.env` — export them at the
 call site, or `set -a; source .env; set +a` first. They are listed in the
 [agents docs](https://facebookresearch.github.io/OpenApps/agents/); the MCP server's
-variables are in [`src/open_apps/mcp/README.md`](src/open_apps/mcp/README.md).
+variables are in the [MCP reference](https://facebookresearch.github.io/OpenApps/mcp-reference/#launch).
 
 ## Running on a cluster
 

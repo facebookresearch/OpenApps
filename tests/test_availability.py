@@ -78,6 +78,18 @@ class TestTasksThatNeedTheShop:
     def test_no_task_needs_nothing(self):
         assert not task_needs_onlineshop(None)
 
+    def test_a_purchase_task_needs_the_shop(self):
+        """BuyWithCardTask's config names a SKU and a card, never the shop,
+        so the textual match alone let the launcher run one with the shop off."""
+        buy = {"_target_": "open_apps.tasks.tasks.BuyWithCardTask", "sku": "B0"}
+        assert task_needs_onlineshop(buy)
+        assert task_needs_onlineshop(
+            {"_target_": "open_apps.tasks.tasks.CompositeTask", "subtasks": [buy]}
+        )
+        assert not task_needs_onlineshop(
+            {"_target_": "open_apps.tasks.tasks.SendMoneyTask", "memo": "BuyWithCardTask"}
+        )
+
 
 class TestTheLauncherRefusesUpFront:
     def check(self, *overrides, task_name):

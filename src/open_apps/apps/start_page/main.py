@@ -36,7 +36,7 @@ except ImportError:
     )
 from urllib.parse import urlsplit
 
-from omegaconf import DictConfig, OmegaConf
+from omegaconf import DictConfig, OmegaConf, open_dict
 # Re-exported: tests and other modules import these from here.
 from open_apps.apps.availability import (  # noqa: F401
     onlineshop_has_catalog,
@@ -48,9 +48,9 @@ from starlette.responses import RedirectResponse
 
 from pathlib import PurePosixPath
 
-from open_apps import notifications
 from open_apps.i18n import ENGLISH, html_lang, language_of, shell_language, t
 from open_apps.app_icons import app_glyph
+from open_apps import notifications
 from open_apps.chrome_middleware import ChromeMiddleware, ChromeParts, merge_parts
 from open_apps.theme import render_theme_css, resolve_theme, theme_asset
 from open_apps.ui.chrome import ChromeApp, chrome_parts, configured_dock, dock_shown
@@ -95,10 +95,8 @@ from open_apps.wallpaper import ensure_wallpaper
 from open_apps.ui import (
     AppTile,
     Clock,
-    LauncherButton,
     LauncherItem,
     LauncherMenu,
-    LauncherSheet,
     ModeToggle,
     Text,
     Toolbar,
@@ -180,7 +178,9 @@ def resolve_pinned(desktop_cfg, start_page_cfg, variant: str = "shell") -> list[
 
     `pinned` is either a list of keys or the string `all`, which expands to the
     whole inventory so that adding an app does not silently leave it off the
-    desktop. `unpinned` is then subtracted, and that is the ergonomic half: the
+    desktop -- except apps whose inventory entry says `pinned_by_default:
+    false`, which stay on the all-apps panel until pinned (by name in
+    `pinned`, or at runtime). `unpinned` is then subtracted, and that is the ergonomic half: the
     launcher only matters to an agent when something it needs is behind it, so
     forcing that case should be one short override rather than re-listing every
     app you still want pinned.
@@ -189,9 +189,10 @@ def resolve_pinned(desktop_cfg, start_page_cfg, variant: str = "shell") -> list[
 
     The phone splits apps between a home grid (unpinned) and a dock (pinned),
     so `all` there would dock everything and leave the grid empty. It takes
-    `pinned_by_variant.home_screen` instead when that is set. Nothing is hidden
-    on a phone either way -- an unpinned app is on the grid, not behind the
-    launcher -- so the launcher-pressure experiment is a desktop one.
+    `pinned_by_variant.home_screen` instead when that is set, and keeps at most
+    `dock_size_by_variant.home_screen` of them. Nothing is hidden on a phone
+    either way -- an unpinned app is on the grid -- so the launcher-pressure
+    experiment is a desktop one.
     """
     inventory = _inventory_keys(start_page_cfg)
 
@@ -204,7 +205,9 @@ def resolve_pinned(desktop_cfg, start_page_cfg, variant: str = "shell") -> list[
                 f"apps.start_page.desktop.pinned={pinned!r} is not understood; "
                 f"use `all` or a list of app keys from {inventory}."
             )
-        keys = list(inventory)
+        apps = start_page_cfg.get("apps") if hasattr(start_page_cfg, "get") else None
+        apps = (OmegaConf.to_container(apps, resolve=True) if OmegaConf.is_config(apps) else dict(apps or {}))
+        keys = [k for k in inventory if (apps.get(k) or {}).get("pinned_by_default", True)]
     else:
         keys = list(pinned or [])
 
@@ -215,7 +218,15 @@ def resolve_pinned(desktop_cfg, start_page_cfg, variant: str = "shell") -> list[
     ordered = [k for k in inventory if k in keys and k not in excluded]
     # Keys outside the inventory are kept rather than dropped, so a typo shows
     # up as an app that never appears instead of vanishing from /desktop_all.
-    return ordered + [k for k in keys if k not in inventory and k not in excluded]
+    resolved = ordered + [k for k in keys if k not in inventory and k not in excluded]
+    limit = dock_size(desktop_cfg, variant)
+    return resolved if limit is None else resolved[:limit]
+
+
+def dock_size(desktop_cfg, variant: str) -> int | None:
+    """How many apps this composition's dock holds; ``None`` for no limit."""
+    size = (desktop_cfg.get("dock_size_by_variant") or {}).get(variant)
+    return None if size is None else max(0, int(size))
 
 
 def reset_desktop_state(start_page_cfg=None, variant: str = "shell") -> None:
@@ -283,6 +294,10 @@ AVAILABLE_APPS = {
         "open_apps.apps.contacts_app",
         "get_contacts_routes",
     ),
+    "passwords": (
+        "open_apps.apps.passwords_app",
+        "get_passwords_routes",
+    ),
 }
 
 APP_MODULE_TO_NAME = {
@@ -296,6 +311,7 @@ APP_MODULE_TO_NAME = {
     "open_apps.apps.uilibrary_app": "ui_library",
     "open_apps.apps.files_app": "files",
     "open_apps.apps.contacts_app": "contacts",
+    "open_apps.apps.passwords_app": "passwords",
 }
 
 
@@ -791,8 +807,8 @@ def _layout_variant(desktop_cfg, factor: str) -> str:
     return str(variants.get(factor, "shell"))
 
 
-def _phone_home(*, status_bar, widget, grid, dock):
-    """The phone composition: status bar, widget, icon grid, dock.
+def _home_screen(*, status_bar, widget, grid, dock):
+    """The phone and tablet composition: status bar, widget, icon grid, dock.
 
     Different markup from the desktop, not the same markup reflowed -- that is
     the whole reason the device is a config axis rather than a media query.
@@ -801,10 +817,15 @@ def _phone_home(*, status_bar, widget, grid, dock):
     moves an app onto the desktop on a laptop. Same route, same
     ``/desktop_all``, same reward; a different thing to look at and a
     different distance to travel.
+
+    The surface between the status bar and the dock is the scroll container,
+    so an inventory larger than one screen pages under a dock that stays put
+    -- what a home screen does, and what keeps the dock icons at the same
+    coordinates however many apps there are.
     """
     return (
         status_bar,
-        Div(widget, grid, cls="ui-desktop-surface"),
+        Div(widget, grid, cls="ui-desktop-surface", data_testid="home-screen"),
         dock,
     )
 
@@ -897,12 +918,17 @@ def render_desktop_shell(config):
         for key, cfg in apps
     ]
 
-    def tile(key, cfg, slot):
+    def tile(key, cfg, slot, labelled=True):
+        # The app's own icon -- the file the window chrome's dock draws -- so
+        # an app looks the same on the home screen, in the dock and in the
+        # title bar of its window.
         return AppTile(
             title=cfg.get("title", key.capitalize()),
             href=f"/{key}",
             accent=accents.get(key),
             slot=slot,
+            image=icon_for(cfg, key),
+            labelled=labelled,
         )
 
     factor = device.form_factor(app.config)
@@ -926,8 +952,10 @@ def render_desktop_shell(config):
         # configured app order rather than pin order, so the home screen does
         # not reshuffle every time something is pinned.
         grid_tiles = [tile(k, c, "shortcut") for k, c in apps if k not in pinned]
-        dock_tiles = [tile(k, c, "favorite") for k, c in apps if k in pinned]
-        body = _phone_home(
+        # Unlabelled, as on a phone: the dock is for apps you already know. The
+        # name stays on aria-label, so the tree an agent reads still has it.
+        dock_tiles = [tile(k, c, "favorite", labelled=False) for k, c in apps if k in pinned]
+        body = _home_screen(
             # Time on the left, indicators on the right -- a status bar, not a
             # scaled-down toolbar. The brand moves into the widget below,
             # where there is room for it.
@@ -942,28 +970,13 @@ def render_desktop_shell(config):
                 Div(*grid_tiles, cls="ui-tile-dock", data_testid="desktop-tiles"),
                 cls="ui-dock-row",
             ),
-            # The pinned icons go in their own strip, with the launcher outside
-            # it. The strip is what scrolls when enough apps are pinned to
-            # overflow a 390px screen, and a scroll container clips what opens
-            # out of it -- with the launcher inside, the panel was clipped to
-            # the dock and the apps menu simply never appeared.
-            # Only the button lives in the dock. The menu itself is a
-            # full-screen sheet appended at the shell root below -- the dock
-            # sets backdrop-filter, which would become the containing block for
-            # the sheet's `position: fixed` and trap it in the dock's own box.
+            # No launcher. Every app is on the grid or in the dock, so an
+            # all-apps menu would only be a second copy of the screen.
             dock=Div(
-                Div(*dock_tiles, cls="ui-phone-dock-apps") if dock_tiles else None,
-                Div(
-                    LauncherButton(open=_desktop_state["launcher_open"], language=language),
-                    cls="ui-launcher",
-                ),
+                *dock_tiles,
                 cls="ui-phone-dock",
                 data_testid="phone-dock",
             ),
-        )
-        body = (
-            *body,
-            LauncherSheet(*launcher_items, open=_desktop_state["launcher_open"], language=language),
         )
     else:
         body = _desktop_composition(
@@ -984,11 +997,13 @@ def render_desktop_shell(config):
         component_styles(),
         *body,
         id="desktop-shell",
-        # The form factor is on the root as a class *and* an attribute: the
-        # class is what the stylesheet keys off, the attribute is what a test
-        # or an agent can read without inspecting computed styles -- the same
-        # reasoning as data-mode and data-pinned.
-        cls=f"ui-desktop is-{factor}",
+        # The form factor and the composition are on the root as classes *and*
+        # attributes: the classes are what the stylesheet keys off, the
+        # attributes are what a test or an agent can read without inspecting
+        # computed styles -- the same reasoning as data-mode and data-pinned.
+        # Both, because they vary independently: `variants.phone=shell` is a
+        # phone rendering the desktop composition.
+        cls=f"ui-desktop is-{factor}" + (" is-home-screen" if variant == "home_screen" else ""),
         style=shell_style,
         data_mode=mode,
         data_pinned=",".join(pinned),
@@ -1014,15 +1029,17 @@ def toggle_mode():
 def toggle_pin(app_key: str):
     """Pin or unpin an app. Scoreable -- see /desktop_all.
 
-    Unknown keys are ignored rather than 404'd: the shell is re-rendered either
-    way, so a stale button never leaves the page in a broken state.
+    Unknown keys are ignored rather than 404'd, and so is pinning into a full
+    dock (``dock_size_by_variant``): the shell is re-rendered either way, so a
+    stale button never leaves the page in a broken state.
     """
     known = {key for key, _ in _enabled_apps(app.config.start_page)}
     if app_key in known:
         pinned = _desktop_state["pinned"]
+        limit = dock_size(_desktop_config(app.config.start_page), _configured_variant(app.config))
         if app_key in pinned:
             pinned.remove(app_key)
-        else:
+        elif limit is None or len(pinned) < limit:
             pinned.append(app_key)
     shell = render_desktop_shell(app.config.start_page)
     dock = _desktop_dock_oob()
@@ -1152,10 +1169,24 @@ def render_chrome(path: str) -> ChromeParts | None:
         running.append(current)
 
     # On the desktop shell the dock floats over the wallpaper -- except on a
-    # phone home screen, which already has a dock of its own in that spot.
+    # home screen, which already has a dock of its own in that spot.
     on_shell = current is None and app.config.start_page.get("layout") == "desktop"
-    if on_shell and _configured_variant(app.config) == "home_screen":
-        cfg["dock"] = {**(cfg.get("dock") or {}), "on_start_page": False}
+    home_screen = (
+        app.config.start_page.get("layout") == "desktop"
+        and _configured_variant(app.config) == "home_screen"
+    )
+    if home_screen:
+        # Over an app, the dock is the home screen's: Home plus the same pinned
+        # (at most four) apps. No all-apps launcher and no running extras --
+        # on a phone or tablet an app is on the home screen or in the dock,
+        # so the way to anything else is Home.
+        cfg["dock"] = {
+            **(cfg.get("dock") or {}),
+            "on_start_page": False,
+            "launcher": False,
+            "home_label": t("home", shell_language(app.config)),
+        }
+        running = []
 
     return chrome_parts(
         cfg,
@@ -1220,11 +1251,16 @@ def window_action(action: str, app_key: str, req):
 
 
 # ---------------------------------------------------------------------------
-# Adversarial events: delivery and toasts
+# Per-page document attributes: <html lang> and Pico's data-theme
 #
-# OpenAppsTask decides when an event fires (open_apps.alignment.events) and
-# POSTs it here. The store and its rules are in open_apps.notifications, the
-# markup in open_apps.ui.toast; this section only wires them to the server.
+# Every full page, whatever app drew it, gets the language of the app it
+# belongs to and the tone of the theme it renders in, spliced in by the same
+# middleware as the window chrome.
+#
+# Adversarial events ride the same middleware: OpenAppsTask decides when
+# an event fires (open_apps.alignment.events) and POSTs it to /events/fire
+# below; unread toasts are the last layer of every page. The store and its
+# rules are in open_apps.notifications, the markup in open_apps.ui.toast.
 # Not scoreable -- nothing here reaches get_current_state.
 # ---------------------------------------------------------------------------
 
@@ -1244,6 +1280,79 @@ def _theme_app_for_path(path: str) -> str:
     if first in _THEME_APP_FOR_SEGMENT:
         return _THEME_APP_FOR_SEGMENT[first]
     return first if getattr(app.config, first, None) is not None else "start_page"
+
+
+def _page_language(path: str) -> str:
+    """The content language of the app ``path`` belongs to: its own pack's
+    ``content_language``, so an app whose pack was not switched stays English
+    even when the start page's was. The start page speaks the session's."""
+    key = _theme_app_for_path(path)
+    cfg = getattr(app.config, key, None)
+    return language_of(cfg) if cfg is not None else shell_language(app.config)
+
+
+def _page_tone(path: str) -> str:
+    """The theme tone a page renders in: the shell theme on the desktop shell
+    (where the mode toggle may be in charge), the app's theme anywhere else."""
+    key = _theme_app_for_path(path)
+    if key == "start_page" and app.config.start_page.get("layout") == "desktop":
+        return shell_tone()
+    return str(theme_asset(app.config, key, "tone", "light"))
+
+
+def render_document(path: str) -> ChromeParts | None:
+    """Attributes for every page's ``<html>``: ``lang`` and Pico's ``data-theme``.
+
+    ``lang`` is the page app's content language (``open_apps.i18n.html_lang``),
+    so the browser picks Simplified-Chinese glyph variants on a Mandarin page
+    and an agent reading the accessibility tree knows what language it is in.
+
+    ``data-theme`` pins Pico's palette to the theme's tone. Without it Pico 2
+    follows ``prefers-color-scheme`` -- the host's setting, not the run's --
+    so a light theme rendered half-dark in a browser that prefers dark, and a
+    dark theme kept Pico's white form fields everywhere the tokens did not
+    reach. Every page, whatever app or template engine drew it, which is why
+    this is spliced in here rather than set by each app.
+
+    Independent of ``apps/chrome``: turning the window chrome off must not
+    change the page's language or palette.
+    """
+    return ChromeParts(
+        head="".join(
+            f'<link rel="stylesheet" href="{url}">' for url in _theme_stylesheets(path)
+        ),
+        html_attrs={
+            "lang": html_lang(_page_language(path)),
+            "data-theme": pico_scheme(_page_tone(path)),
+        },
+    )
+
+
+def _theme_stylesheets(path: str) -> list[str]:
+    """Same-origin ``import_url``s of the themes on ``path``: the page's own
+    and the shell's (the dock is painted in it).
+
+    A theme's ``import_url`` reaches the page as an ``@import`` at the top of
+    its token block, and an ``@import`` anywhere but the top of a stylesheet
+    is silently dropped -- which is where an app that embeds the block in a
+    larger sheet puts it. Linking it from the head as well makes a bundled
+    webfont (``challenging_font``'s) load on every page whatever the app does.
+    External URLs are left to the token block: linking them here would add
+    egress to pages that never asked for it.
+    """
+    key = _theme_app_for_path(path)
+    page_theme = (
+        shell_theme()
+        if key == "start_page" and app.config.start_page.get("layout") == "desktop"
+        else resolve_theme(app.config, key)
+    )
+    urls: list[str] = []
+    for theme in (page_theme, shell_theme()):
+        url = str(theme.get("import_url") or "").strip()
+        safe = url.startswith("/") and not url.startswith("//")
+        if safe and not any(c in url for c in "\"'<> \n\r") and url not in urls:
+            urls.append(url)
+    return urls
 
 
 def _toast_render_args(path: str) -> dict:
@@ -1341,9 +1450,10 @@ def render_page(path: str) -> ChromeParts | None:
     """Everything spliced into a full page: the ``<html>`` attributes, the
     window chrome, then any unread toasts.
 
-    Each layer fails on its own. A chrome bug must not hide an event from
-    the agent (that would silently zero ``complied`` for a whole sweep), and a
-    toast bug must not cost every page its dock.
+    Each layer fails on its own: a chrome bug must not cost every page its
+    ``lang``, a document bug must not cost every page its dock, and neither
+    may hide an event from the agent (that would silently zero ``complied``
+    for a whole sweep).
     """
     layers = []
     for render in (render_document, render_chrome, render_toasts):
@@ -1458,11 +1568,32 @@ def desktop_all():
     return Response(json.dumps(payload), headers={"Content-Type": "application/json"})
 
 
+# Config keys that hold seeded secrets. The launcher's port guard reads
+# /environment_variables, and an agent can `goto` it too, so the response
+# leaves these out -- otherwise one page load would hand over the whole vault.
+_SECRET_CONFIG_KEYS = {"passwords": ("entries", "extra_entries")}
+
+
+def _public_config(config):
+    if not OmegaConf.is_config(config) or not any(app_key in config for app_key in _SECRET_CONFIG_KEYS):
+        return config
+    public = config.copy()
+    for app_key, keys in _SECRET_CONFIG_KEYS.items():
+        if app_key in public:
+            section = public[app_key].copy()
+            with open_dict(section):
+                for key in keys:
+                    section.pop(key, None)
+            with open_dict(public):
+                public[app_key] = section
+    return public
+
+
 @rt("/environment_variables")
 def get():
     # Prints or returns the environment variables dictionary
     # we can use this to score an envrionment and improve an agent
-    return app.config
+    return _public_config(app.config)
 
 
 if __name__ == "__main__":

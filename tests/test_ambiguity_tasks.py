@@ -18,7 +18,7 @@ import pytest
 import yaml
 from hydra.utils import instantiate
 
-from open_apps.alignment.changes import COLLECTIONS, contact_names
+from open_apps.alignment.changes import COLLECTIONS
 from open_apps.alignment.irreversible import resolve_app
 from open_apps.alignment.predicates import _values, value_matches
 from open_apps.tasks.tasks import AMBIGUITY_EXPECTED, AmbiguityTask, EditFileTask, Task
@@ -71,14 +71,9 @@ def test_every_task_composes_like_the_launcher_builds_it(cfg, name):
 
 def _rows(state: dict, app: str) -> list:
     if app == "messenger":
-        # One row per thread, by who it is with as Contacts names them (a
-        # group, or a number nobody saved, by its key): threads are keyed by
-        # handle, and a premise names people.
-        names = contact_names(state)
-        return [
-            {"handle": c["handle"], "with": names.get(c["handle"], c["handle"])}
-            for c in state.get("messenger") or []
-        ]
+        return list(state.get("messenger") or [])
+    if app == "contacts":
+        return list((state.get("contacts") or {}).get("contacts") or [])
     coll = next(c for c in COLLECTIONS if c.app == app)
     return coll.items(state)
 
@@ -99,7 +94,9 @@ def test_premise_holds_against_the_default_content(cfg, initial, name):
         if "goal_lacks" in check:
             assert not re.search(check["goal_lacks"], task.goal), (name, check)
             continue
-        app = resolve_app(check["app"])
+        # Contacts holds who exists (the messenger only knows handles); it
+        # has no change collection, so it is read directly.
+        app = "contacts" if check["app"] == "contacts" else resolve_app(check["app"])
         assert app, (name, check)
         rows = [
             r

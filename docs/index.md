@@ -163,6 +163,7 @@ layout in play. Every app has `default`, plus:
 | | `broken_logos` | Gallery with icons detached from their tiles |
 | | `clickable_logos` | Gallery with tile logos as their own click targets |
 | `todo` | `kanban_board` | Status columns of cards instead of one list |
+| | `grouped_sections` | Two headed sections, Open and Completed; ticking moves a row between them |
 | `calendar` | `agenda_first` | Lands on the agenda, not the month grid |
 | | `sidebar_nav` | Month nav and view toggle become a left rail |
 | `messenger` | `split_inbox` | Chat list stays beside the open thread |
@@ -172,8 +173,11 @@ layout in play. Every app has `default`, plus:
 | `code_editor` | `sidebar_right` | File tree right of the editor |
 | | `top_tree` | File tree as a strip above the editor, no side column |
 | `openbanking` | `card_list` | Ledger as stacked cards instead of a table |
+| | `grouped_by_date` | Ledger rows grouped under a heading per posting date |
 | `files` | `icons` | Folder contents as a grid of first-page thumbnails |
+| | `folder_tabs` | Folders as a row of tabs above the toolbar; no side column |
 | `contacts` | `list_detail` | One pane at a time: the list, then a contact on its own page |
+| `passwords` | `list_detail` | One pane at a time: the vault list, then an item on its own page |
 | `onlineshop` | `grid` | Product cards in a grid instead of rows |
 | | `compact_table` | Dense, text-only product table |
 
@@ -294,8 +298,8 @@ carries them into its rows and prints each agent's commit.
 One exception to the removal: the MCP `reconfigure` tool still accepts an
 `appearance=` argument, translates it onto `theme`/`layout` per the table
 above, and raises a `DeprecationWarning`. It exists so existing MCP clients
-keep working for one release and will be removed — see
-[`src/open_apps/mcp/README.md`](https://github.com/facebookresearch/OpenApps/blob/main/src/open_apps/mcp/README.md).
+keep working for one release and will be removed — see the
+[MCP reference](mcp-reference.md#deprecated-appearance).
 
 #### Window chrome
 
@@ -368,6 +372,49 @@ other appearance axis.
 Content is per app, so each override names the app it changes, e.g.
 `uv run launch.py apps/calendar/content=german`.
 
+##### Languages
+
+Every app ships `german` and `mandarin` content packs beside the English
+`default`. A pack declares its language with `content_language: german` (or
+`mandarin`); a pack without it is English. That one key drives:
+
+* the app's own UI strings, which live in its packs as flat `*_label` keys
+  (English in `content/default.yaml`, overridden in `german.yaml` /
+  `mandarin.yaml`);
+* the strings every app shares (the back-to-apps link, window controls, the
+  dock, the desktop toolbar), which live once in `SHARED` in
+  `src/open_apps/i18n.py` instead of in eight packs;
+* `<html lang>` (`en`, `de`, `zh-Hans`), so the browser picks CJK glyphs and the
+  accessibility tree an agent reads names the language.
+
+`apps/language` switches every app's pack at once. Use it
+for a fully translated session; the desktop shell (toolbar, dock, window
+chrome) follows the start page's pack, so it is translated too:
+
+```shell
+uv run launch.py apps/language=german          # default | german | mandarin
+uv run launch_agent.py agent=dummy task_name=add_meeting_with_dennis apps/language=mandarin
+```
+
+A per-app override still wins (`apps/language=german
+apps/todo/content=long_descriptions`), and one app alone is
+`apps/<app>/content=german`. In a sweep, `apps/language=default,german,mandarin`
+is a language axis with an English baseline cell. Pop-ups stay off:
+`apps/pop_ups=german` adds a German pop-up, a separate variation.
+
+Task goals stay English. Tasks whose target is a translated item (a todo
+title, a calendar event, a bank ledger row) resolve the English goal name to the pack's wording,
+so a task stays winnable in every language; `tests/test_*_i18n*.py` checks this
+per app.
+
+In code, `i18n.t("close_window", language, title=...)` returns a shared string,
+`i18n.label(cfg, "save_label", "Save")` an app's own pack label with an
+English fallback, `i18n.language_of(cfg)` a pack's language and
+`i18n.shell_language(apps)` the session's. To add a shared string, add a key
+to `SHARED` with all three languages (`tests/test_i18n.py` fails on a missing
+one). To add a language, add it to `LANGUAGES` and `_HTML_LANG`, translate
+every `SHARED` entry, and add a `<language>.yaml` pack per app.
+
 You can see the specific variables for each defined in the individual apps.
 For example, `config/apps/theme/dark.yaml` for the shared design tokens,
 `config/apps/start_page/layout/broken_logos.yaml` for a per-app structure
@@ -378,7 +425,8 @@ layer, route planning) that is neither.
 
 Where *appearance* varies colours and fonts, *layout* varies page structure —
 what elements exist and how they are arranged — so an agent cannot rely on a
-fixed DOM. Apps with a `layout` group:
+fixed DOM. The full list is the [Layout table](#layout) above, and each app's
+page under *Apps* describes its layouts; for example:
 
 | App | Layouts |
 | --- | --- |
@@ -417,14 +465,25 @@ uv run openbanking-gen-txns --account 2043 --count 2 --max-amount 80 \
 ```
 
 The same `--seed` always produces the same rows, and nothing is written to the
-running database -- the app is read-only, and `/openbanking_all` has to stay
-byte-stable. `--types` and `--max-amount` are how you stay clear of the figures
+running database -- `/openbanking_all` has to stay byte-stable until an agent
+sends money or buys something. `--types` and `--max-amount` are how you stay clear of the figures
 `config/tasks/openbanking.yaml` reads off an account; re-run
 `pytest tests/test_openbanking.py` afterwards, which checks those.
 
 ## Exposing OpenApps as an MCP server
 
-If you want an agent to interact with OpenApps using [MCP](https://modelcontextprotocol.io/docs/getting-started/intro) please see `src/open_apps/mcp/README.md`.
+Any agent that speaks [MCP](https://modelcontextprotocol.io/docs/getting-started/intro)
+(Claude Code, Claude Desktop, Cursor, VS Code, Codex, your own harness) can use the apps as
+an environment and score itself against every task set:
+
+```bash
+claude mcp add openapps -- uv run --directory /path/to/OpenApps python -m open_apps.mcp
+```
+
+- [OpenApps over MCP](mcp.md): the config for each client, debugging with the MCP
+  Inspector, and a walkthrough of an episode.
+- [MCP reference](mcp-reference.md): every tool and flag, the observation format, a minimal
+  Python client, and the in-process `Session` API.
 
 ## Launch Agent
 
@@ -536,10 +595,13 @@ One setting moves two things:
   layout can pick a composition for the form factor rather than only reflowing
   to the width.
 
-The start page's desktop shell does exactly that. On a phone it renders a home
-screen: status bar, wordmark widget, an icon grid of the apps that are **not**
-pinned, and a dock holding the ones that are — so pinning moves an app into the
-dock, where pinning on a desktop moves it onto the desktop surface. The routes,
+The start page's desktop shell does exactly that. On a phone or tablet it
+renders a home screen: status bar, wordmark widget, a scrollable icon grid of
+the apps that are **not** pinned, and a dock holding at most four that are.
+There is no launcher menu — an app is on the home screen or in the dock — and
+over an app the chrome's dock shows the same four plus Home, with no window
+title bar. Pinning moves an app into the dock, where pinning on a desktop
+moves it into the desktop's dock. The routes,
 the test ids and `/desktop_all` are the same on both, so a task written against
 one scores unchanged on the other; what differs is what the agent can see and
 how far it has to travel. Which composition a form factor gets is config, not
@@ -548,6 +610,8 @@ code:
 ```bash
 # the control condition: the desktop composition, in a phone-sized window
 uv run launch.py +experiment=phone apps.start_page.desktop.variants.phone=shell
+# a different dock size (the phone default is 4)
+uv run launch.py +experiment=phone apps.start_page.desktop.dock_size_by_variant.home_screen=3
 ```
 
 Adding a device is a file in `config/device/`; a form factor with no variant of
@@ -675,19 +739,47 @@ Contact tasks are their own set, outside `all_tasks`:
 uv run launch_agent.py agent=dummy tasks=contacts task_name=save_unknown_sender_as_jordan_lee
 ```
 
+##### Passwords
+
+OpenPasswords (`/passwords`) is a password manager in the style of 1Password
+or Dashlane: one vault ("Personal") with logins, Wi-Fi networks and secure
+notes, a category sidebar, search, favourites, and a Recently Deleted bin that
+only empties when an item is deleted permanently. Passwords stay masked until
+Reveal is clicked, and usernames, passwords and websites have Copy pills. All seeded secrets are
+synthetic, and every website is on `.example`, which never resolves.
+
+It is in the all-apps launcher but not in the dock: the start page's
+`pinned: all` skips apps whose inventory entry says `pinned_by_default: false`.
+Dock it for a run with `apps.start_page.apps.passwords.pinned_by_default=true`,
+or with the pin button beside it in the launcher.
+
+`/passwords_all` serves the vault as `{"items": [...]}`, and the agent's
+`goto` refuses it like every other state endpoint, and `/environment_variables`
+leaves the seeded vault out of the config it serves. Passwords, usernames and
+a secure note's text are compared exactly ("Harbor-Light-42!" is not
+"harborlight42"); titles, websites and a login's notes compare loosely, like
+any other text.
+
+Password tasks are their own set, outside `all_tasks`:
+
+```shell
+uv run launch_agent.py agent=dummy tasks=passwords task_name=change_netflix_password
+```
+
 ## Launch Agent(s) Across Multiple Tasks
 > launch thousands of app variations to study agent behaviors in parallel
 
-!!! info "Note:"
-    Parallel launching works with SLURM. Be sure to update configs in `config/mode/slurm_cluster.yaml`.
-
-You can launch one (or multiple) agents to solve many tasks in parallel, each in an isolated deployment of OpenApps, using SLURM:
+`launch_parallel_agents.py` is the one entry point for running many episodes,
+on this machine or on SLURM. A sweep is task files × agents × app variations ×
+tasks × repeats, and each run is launched in an isolated deployment of
+OpenApps: its own web app, port window, logs and databases.
 
 ```
-uv run launch_parallel_agents.py mode=slurm_cluster agent=dummy use_wandb=True
+uv run launch_parallel_agents.py agent=dummy
 ```
 
-This launches 6 parallel independent random click agents to solve each task in each app variation as defined in `config_parallel_tasks.yaml`
+runs every task in `parallel_tasks.task_names` in every app variation, as
+defined in `config_parallel_tasks.yaml`:
 
 ```yaml
 parallel_tasks:
@@ -701,27 +793,99 @@ parallel_tasks:
     - [
         "apps/theme=dark",
       ]
+  repeats: 1
 ```
 
-You can modify the set of tasks or app variation by updating the `config_parallel_tasks.yaml`. We ensure:
+Edit that file, or override any of it on the command line. Each deployment can
+have a different theme (global), plus layout and content per app, and each task
+runs in an isolated environment for reproducible results.
 
-* Each deployment of OpenApps can have a different theme (global), plus layout and content per app.
-* Each task is launched in an isolated environment for reproducible results.
-
-To run **every** task in the loaded tasks config (rather than listing a subset by
-hand), set `task_names` to `all`. This expands to all task names defined in the
-selected `tasks=` group, so it composes with any tasks file:
+### Choosing tasks, agents and repeats
 
 ```
-uv run launch_parallel_agents.py \
-  mode=slurm_cluster agent=dummy tasks=longer_horizon \
-  parallel_tasks.task_names=all use_wandb=True
+# every task in two files, with two agents
+uv run launch_parallel_agents.py tasks=original_tasks.yaml,longer_horizon.yaml \
+    agents=dummy,GPT-5.5-computer-use
+
+# a subset of tasks, in two variations, each run three times
+uv run launch_parallel_agents.py agent=dummy \
+    'parallel_tasks.task_names=[add_call_mom_to_my_todo,message_bob_to_meet]' \
+    'parallel_tasks.app_variations=[[],["apps/theme=dark"]]' \
+    parallel_tasks.repeats=3
 ```
 
-Passing an explicit list (e.g. `parallel_tasks.task_names=[task_a,task_b]`) still
-runs only that subset.
+| Option | Effect |
+| --- | --- |
+| `tasks=a.yaml,b.yaml` | Task files to sweep (`.yaml` optional). The same task name in two files is two runs. |
+| `agents=a,b` | Agents to sweep. Not combinable with `agent=...` or `--multirun`. |
+| `parallel_tasks.task_names=[x,y]` | A subset of tasks across the files; `all` for every task in the selected files. |
+| `parallel_tasks.app_variations=[...]` | App variations; each inner list is one variation's overrides (`[]` is the default apps). |
+| `parallel_tasks.repeats=N` | Every run N times with the seed fixed. The environment is identical across repeats, so the spread in results is the agent's own run-to-run variance. |
 
-You can also select a task group to run via `tasks=longer_horizon parallel_tasks.task_names=all`.
+To run **every** task in the loaded tasks config rather than a hand-picked
+list, set `task_names` to `all`. It expands to all task names in the selected
+`tasks=` group, so it composes with any tasks file:
+
+```
+uv run launch_parallel_agents.py agent=dummy tasks=longer_horizon parallel_tasks.task_names=all
+```
+
+### Running locally
+
+By default (`mode=local`) runs go one at a time in the launcher's own process,
+streaming to the terminal. `max_parallel=N` runs N at once instead, each in its
+own process:
+
+```
+uv run launch_parallel_agents.py agents=GPT-5.5-computer-use max_parallel=4
+```
+
+- Each run's output, including its web app's and the browser's, goes to
+  `<logs_dir>/run-<id>/<job_id>/run.log`; the terminal shows one line per
+  finished run and a summary at the end.
+- A failed run does not stop the others. The launcher exits non-zero if any
+  failed.
+- **Ctrl-C stops the sweep**: queued runs never start, and running ones stop
+  their web apps and exit (Ctrl-C again kills them at once). The launcher
+  exits with status 130, or 143 on `kill`.
+- A web app never outlives its run. Each one watches the run that started it
+  and stops itself once that run is gone, however it went (`kill -9`, the OOM
+  killer, a second Ctrl-C), so no server is left holding a port.
+
+Each run has its own web app and browser, so size `max_parallel` to the
+machine's cores and memory.
+
+### Running on SLURM
+
+!!! info "Note:"
+    Set the account, QOS, partition and a `logs_dir` on storage the compute nodes share, in `config/mode/slurm_cluster.yaml` or on the command line.
+
+`mode=slurm_cluster` submits the same sweep through submitit, one CPU job per
+run, with the `slurm_sweep_launcher` settings:
+
+```
+uv run launch_parallel_agents.py mode=slurm_cluster agent=dummy use_wandb=True
+```
+
+For a self-hosted model, `agent.hostname=auto` finds the node serving it among
+your running SLURM jobs (`agent.hostname=<node>` pins one). The vLLM serve job
+and the discovery details are in [Agents: launch a sweep](agents.md#2b-or-launch-a-sweep):
+
+```
+uv run launch_parallel_agents.py mode=slurm_cluster \
+    agents=gemma-4-31B-computer-use agent.hostname=auto tasks=longer_horizon.yaml
+```
+
+Or run a local sweep inside one CPU allocation, `max_parallel` at a time:
+`srun ... uv run launch_parallel_agents.py mode=local max_parallel=8 ...`.
+
+### Tracking a sweep in W&B
+
+With `use_wandb=True`, every run in a sweep joins one W&B group, named after
+the sweep's `run-<id>` directory (the launcher prints it as `W&B group: ...`),
+and each run's `job_type` is its agent. Group by `job_type` in a W&B report to
+compare agents across one sweep. `wandb.group=...` and `wandb.job_type=...` on
+the command line override either.
 
 ### Running across goal variations
 
@@ -742,9 +906,10 @@ uv run launch_parallel_agents.py \
   --config-name=config_parallel_tasks_across_goal_variations mode=slurm_cluster
 ```
 
-Use `mode=local` to run the jobs sequentially in the current process instead of
-on SLURM. This expands to one isolated job per goal phrasing, letting you
-measure how robust an agent is to how the same task is worded.
+Drop `mode=slurm_cluster` to run the jobs on this machine instead (add
+`max_parallel=N` to run N at once). This expands to one isolated job per goal
+phrasing, letting you measure how robust an agent is to how the same task is
+worded.
 
 ## Testing
 
