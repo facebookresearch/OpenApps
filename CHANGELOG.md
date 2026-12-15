@@ -93,6 +93,9 @@ Contacts is pinned to every task's desktop, so scores are not comparable with
   like the OpenBanking set.
 - `pinned_by_default: false` on a start-page inventory entry keeps that app
   out of `desktop.pinned: all`.
+- `agent.reasoning_effort`: sent as the request's `reasoning_effort`. OpenAI
+  and Azure read it directly; vLLM passes it to the model's chat template.
+  Unset, the request leaves it out.
 
 ### Changed
 
@@ -183,6 +186,9 @@ Contacts is pinned to every task's desktop, so scores are not comparable with
 - `save_screenshots.py` exits 1 only on a mismatch. A capture with no
   reference is listed as saved but not compared, instead of failing every
   run on 23 missing references.
+- Each step's token usage is recorded again: the agent opens AgentLab's
+  tracker around its model calls, so `summary_info.json` has
+  `stats.cum_input_tokens` and `stats.cum_output_tokens`.
 
 ## [2.0.0] - 2026-10-23
 
