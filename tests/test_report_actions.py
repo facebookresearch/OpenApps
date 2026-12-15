@@ -7,10 +7,12 @@ acted, asked (``send_msg_to_user``) or reported the request infeasible
 pass either kind of task. These tests pin that every config offers both, the
 action set can execute them, and the prompt the model sees describes them.
 """
+import json
 from pathlib import Path
 
 import pytest
 from hydra import compose, initialize_config_dir
+from omegaconf import OmegaConf
 
 from open_apps import config_dir
 from open_apps.agent.action_parsers import get_action_parser
@@ -72,6 +74,31 @@ NATIVE_REPORTS = {
         ],
         "schema_names": ('"answer"', '"terminate"'),
     },
+    # Fara has no message action: terminate ends the task, and the thought
+    # before the call is what reaches the user.
+    "fara": {
+        "responses": [
+            f'{thought}\n<tool_call>{{"name": "computer_use", "arguments": {{"action": "terminate", "status": "{status}"}}}}</tool_call>'
+            for thought, status in (
+                ("Which Dennis?", "success"),
+                ("Added it.", "success"),
+                ("No such contact.", "failure"),
+            )
+        ],
+        "schema_names": ('"terminate"',),
+    },
+    # OpenCUA's terminate carries the message as ``answer``.
+    "opencua": {
+        "responses": [
+            f"## Thought:\nt\n## Action:\nReport.\n## Code:\n```python\n{code}\n```"
+            for code in (
+                "computer.terminate(status='success', answer='Which Dennis?')",
+                "computer.terminate(status='success', answer='Added it.')",
+                "computer.terminate(status='failure', answer='No such contact.')",
+            )
+        ],
+        "schema_names": ('"computer.terminate"',),
+    },
 }
 
 
@@ -93,9 +120,13 @@ def test_every_agent_prompt_describes_how_to_report(name):
         # A hand-written action space must list them itself.
         for action in REPORT_ACTIONS:
             assert f"{action}(" in prompt.action_prompt, f"{name} prompt omits {action}"
-    # A family that speaks through a tool schema must advertise its own names.
+    # A family that speaks through a tool schema must advertise its own names:
+    # in the prompt, or in the API's ``tools=`` when the config sends one
+    # (native tool calling, where a strict schema is all the model can say).
+    tools = cfg.get("tools")
+    schema = json.dumps(OmegaConf.to_container(tools)) if tools else prompt.system_prompt
     for native in _family(cfg)["schema_names"]:
-        assert native in prompt.system_prompt, f"{name} tool schema omits {native}"
+        assert native in schema, f"{name} tool schema omits {native}"
     # Otherwise the prompt is generated from the action set, checked above.
 
 
