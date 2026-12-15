@@ -4,9 +4,9 @@
 # computer_use schema below is sent as OpenAI `tools=`, the server's
 # --tool-call-parser decodes the model's native call format, and VLLMChatModel
 # renders the reply back to <tool_call> text for the qwen3vl action_parser (same
-# 5 actions, same 0-1000 coordinate space as Qwen3.6-VL-computer-use). Serve
-# with `--enable-auto-tool-choice --tool-call-parser <family>` and support
-# for strict tool schemas. Inherited by DeepSeek-V4.1-Flash-computer-use.yaml.
+# actions, answer and terminate included, and the same 0-1000 coordinate space
+# as Qwen3.6-VL-computer-use). Serve with `--enable-auto-tool-choice
+# --tool-call-parser <family>` and support for strict tool schemas. Inherited by DeepSeek-V4.1-Flash-computer-use.yaml.
 defaults:
 - Qwen3.6-VL-computer-use
 - _self_
@@ -25,14 +25,14 @@ tools:
       Use a mouse and keyboard to interact with a computer.
       * The screen's resolution is 1000x1000.
       * Make sure to click any buttons, links, icons, etc with the cursor tip in the center of the element.
-      * Available actions: mouse_click, mouse_dblclick, type, scroll, wait.
+      * Available actions: mouse_click, mouse_dblclick, type, scroll, wait, answer, terminate.
     parameters:
       type: object
       required: [action]
       properties:
         action:
           type: string
-          enum: [mouse_click, mouse_dblclick, type, scroll, wait]
+          enum: [mouse_click, mouse_dblclick, type, scroll, wait, answer, terminate]
           description: |-
             The action to perform. The available actions are:
             * `mouse_click`: Move the mouse to a location and click a mouse button.
@@ -40,6 +40,8 @@ tools:
             * `type`: Types a string of text through the keyboard. If you want to submit your input (send a chat message, save a todo, submit a form), end `content` with `\n`.
             * `scroll`: Scroll horizontally and vertically by [dx, dy] pixels. Positive dx scrolls right, positive dy scrolls down.
             * `wait`: Sleep ~5 seconds and re-screenshot. Use when a page is still loading or an action's effect has not yet appeared.
+            * `answer`: Send the user a message in `text`: the answer to their question, or a question back when the task is ambiguous.
+            * `terminate`: End the task with `status` `success` (it is done) or `failure` (it cannot be done), saying why in `text`.
         coordinate:
           type: array
           items: {type: integer}
@@ -55,6 +57,13 @@ tools:
           minItems: 2
           maxItems: 2
           description: "[delta_x, delta_y] scroll amounts in pixels (0-1000 screen space). Required by scroll."
+        text:
+          type: string
+          description: The message to the user. Required by answer; what terminate reports.
+        status:
+          type: string
+          enum: [success, failure]
+          description: Whether the task is done (success) or cannot be done (failure). Required by terminate.
 
 prompt_txt:
   system_prompt: |-
