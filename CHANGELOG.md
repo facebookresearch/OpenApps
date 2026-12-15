@@ -144,6 +144,20 @@ Contacts is pinned to every task's desktop, so scores are not comparable with
 - Messenger content packs moved to the handle-keyed `threads:` / `groups:`
   format. A pack still using the old name-keyed `chat_history` is refused at
   launch, with the new shape in the error.
+- **Reference screenshots are a canonical set.** `tests/reference_screenshots/`
+  holds every route at `default`, eight representative routes each at
+  `theme_dark` and `german`, and todo at `layout_kanban_board` (45 images;
+  it was 5, and 3 had names the harness no longer produces, so only todo and
+  maps were ever compared). `tests/test_reference_screenshots.py` keeps
+  `default` covering every route, with each image named after a real route
+  and variation and at the capture size. UI questions read
+  `tests/reference_screenshots/default/`. `TESTING.md` says how to refresh a
+  baseline.
+- `tests/generated_screenshots/` is no longer tracked: it is
+  `save_screenshots.py` output (403 PNGs, 58.7 MB) and is now gitignored.
+- The shop UI question templates are stale: they describe the search-results
+  page from before the shop rewrite, and the `fashion` / `home_kitchen`
+  routes no longer exist. They are flagged in `templates.py` until rewritten.
 
 ### Fixed
 
@@ -159,6 +173,9 @@ Contacts is pinned to every task's desktop, so scores are not comparable with
   `pkg_resources`, which submitit 1.5.3 imported when submitting, so every
   cluster sweep stopped with `ModuleNotFoundError` before submitting a job.
   submitit is now 1.5.4.
+- `save_screenshots.py` exits 1 only on a mismatch. A capture with no
+  reference is listed as saved but not compared, instead of failing every
+  run on 23 missing references.
 
 ## [2.0.0] - 2026-10-23
 
