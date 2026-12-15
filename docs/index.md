@@ -797,6 +797,10 @@ runs in an isolated environment for reproducible results.
 uv run launch_parallel_agents.py tasks=original_tasks.yaml,longer_horizon.yaml \
     agents=dummy,GPT-5.5-computer-use
 
+# twelve goals in every app, each under every theme, language and layout
+uv run launch_parallel_agents.py agents=dummy,GPT-5.5-computer-use tasks=default_tasks \
+    variations=each_axis
+
 # a subset of tasks, in two variations, each run three times
 uv run launch_parallel_agents.py agent=dummy \
     'parallel_tasks.task_names=[add_call_mom_to_my_todo,message_bob_to_meet]' \
@@ -821,6 +825,18 @@ list, set `task_names` to `all`. It expands to all task names in the selected
 ```
 uv run launch_parallel_agents.py agent=dummy tasks=longer_horizon parallel_tasks.task_names=all
 ```
+
+`config/tasks/default_tasks.yaml` holds twelve distinct goals for each of
+eleven apps (132), and `variations=each_axis` runs every one of them on the
+baseline (default theme, English, each app's default layout) and then once
+per other theme, language and set of alternate layouts, changing one thing
+at a time: 9 runs per goal, 1,188 per agent. Axes are not crossed (there is
+no German run in the dark theme), so each variation's rate moves with that
+change alone.
+
+`variations=each_axis_phone` is the same nine cells on a phone (`device=phone`
+added to each), run as a second sweep beside the desktop one so every cell has
+a desktop and a phone rate.
 
 ### Running locally
 
