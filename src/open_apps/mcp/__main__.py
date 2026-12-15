@@ -6,7 +6,7 @@ LICENSE file in the root directory of this source tree.
 
 Entry point: ``python -m open_apps.mcp`` / ``open-apps-mcp``.
 
-Serves one OpenApps app as an MCP environment. Process = session, so
+Serves OpenApps (every app) as one MCP environment. Process = session, so
 spawn one process per parallel env.
 """
 
@@ -15,6 +15,9 @@ from __future__ import annotations
 import argparse
 import os
 import sys
+
+# Stdlib-only, so --help stays instant (the server imports Playwright).
+from open_apps.mcp.registry import APP_URL_PATHS
 
 
 class _StdoutToStderr:
@@ -46,12 +49,17 @@ class _StdoutToStderr:
 def main() -> None:
     p = argparse.ArgumentParser(
         prog="open-apps-mcp",
-        description="Serve OpenApps as an MCP environment (one app per process).",
+        description="Serve OpenApps as an MCP environment (one session per process).",
     )
     p.add_argument(
         "--app",
-        default="todo",
-        help="App to serve: todo, calendar, messages, map, codeeditor.",
+        default=None,
+        choices=sorted(APP_URL_PATHS),
+        help="Optional. Every app is always served; this only makes reset() "
+        "land inside one app instead of on the launcher, and makes it the "
+        "default app for reconfigure's layout/content. BrowserGym starts "
+        "episodes on the launcher, so leave it unset to score tasks the same "
+        "way.",
     )
     p.add_argument(
         "--transport",
@@ -73,7 +81,11 @@ def main() -> None:
     )
     args = p.parse_args()
 
-    os.environ["OPENAPPS_APP"] = args.app
+    if args.app:
+        os.environ["OPENAPPS_APP"] = args.app
+    else:
+        # Flags win over the environment, including an inherited --app.
+        os.environ.pop("OPENAPPS_APP", None)
     if args.device:
         os.environ["OPENAPPS_DEVICE"] = args.device
     os.environ["OPENAPPS_MCP_HOST"] = args.host

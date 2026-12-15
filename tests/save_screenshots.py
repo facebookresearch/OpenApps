@@ -647,16 +647,18 @@ def main() -> int:
             print(f"- {skipped}")
 
     if missing_references:
-        print("\nMissing reference screenshots:")
+        # The reference set is deliberately small: every route at `default`,
+        # plus a few exemplar routes per variation axis. Anything else is
+        # captured for you to look at, not compared. tests/
+        # test_reference_screenshots.py keeps `default` complete.
+        print("\nNot in the reference set (saved, not compared):")
         for path in missing_references:
-            print(f"- {path}")
+            print(f"- {path.relative_to(reference_dir)}")
 
     if mismatches:
         print("\nMismatched screenshots:")
         for mismatch in mismatches:
             print(f"- {mismatch}")
-
-    if missing_references or mismatches:
         return 1
     return 0
 
