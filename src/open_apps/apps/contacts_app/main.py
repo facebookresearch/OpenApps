@@ -1059,6 +1059,8 @@ styles = Style("""
 
     /* avatar_grid: the grid is the page; a card opens over it as a panel from
        the right, and the grid reflows clear of the panel so no tile hides. */
+    /* Full width, like the calendar and the map: the grid is the page. */
+    .ct-root[data-layout="avatar_grid"]:not(.is-phone) { max-width: none; padding-left: calc(var(--space) * 2); padding-right: calc(var(--space) * 2); }
     .ct-root[data-layout="avatar_grid"] .ct-window {
         position: relative; grid-template-columns: 1fr;
         height: calc(100vh - 7.5rem - var(--oa-titlebar-h, 0px) - var(--oa-dock-space, 0px)); min-height: 26rem;
@@ -1105,13 +1107,18 @@ styles = Style("""
         position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
         font-size: 1.5rem; font-weight: 600; letter-spacing: 0.02em;
     }
-    .ct-root[data-layout="avatar_grid"] .ct-listpane + .ct-detail {
-        position: absolute; top: 0; right: 0; bottom: 0; z-index: 3;
-        width: min(26rem, 100%); box-sizing: border-box;
+    /* The card pops out from the window's right edge, between the title bar
+       and the dock, and the grid's window narrows to clear it. */
+    .ct-root[data-layout="avatar_grid"]:not(.is-phone) .ct-listpane + .ct-detail {
+        position: fixed; top: var(--oa-titlebar-h, 0px); right: 0; bottom: var(--oa-dock-space, 0px);
+        z-index: 40; width: min(28rem, 100vw); box-sizing: border-box;
         border-left: 1px solid var(--color-border);
         box-shadow: -1rem 0 2rem color-mix(in srgb, var(--color-fg) 12%, transparent);
     }
-    .ct-root[data-layout="avatar_grid"] .ct-window:has(.ct-listpane + .ct-detail) .ct-listpane { margin-right: min(26rem, 100%); }
+    /* The header narrows with it, so New contact never sits under the card. */
+    .ct-root[data-layout="avatar_grid"]:not(.is-phone):has(.ct-listpane + .ct-detail) > :is(.ct-top, .ct-window) {
+        margin-right: calc(min(28rem, 100vw) - var(--space));
+    }
 
     /* Phone: a single column of full-width rows. */
     .ct-root.is-phone { padding: var(--space) var(--space) calc(var(--space) + var(--oa-dock-space, 0px)); }
@@ -1124,7 +1131,6 @@ styles = Style("""
     .ct-root.is-phone[data-layout="avatar_grid"] .ct-window { height: auto; min-height: 0; }
     .ct-root.is-phone[data-layout="avatar_grid"] .ct-sections { padding: var(--space); gap: var(--space); }
     .ct-root.is-phone[data-layout="avatar_grid"] .ct-row.is-tile { width: 6.25rem; }
-    .ct-root.is-phone[data-layout="avatar_grid"] .ct-window:has(.ct-listpane + .ct-detail) .ct-listpane { margin-right: 0; }
     .ct-root.is-phone[data-layout="avatar_grid"] .ct-listpane + .ct-detail {
         position: fixed; inset: 0; z-index: 50; width: auto;
         border: 0; box-shadow: none;
