@@ -520,7 +520,10 @@ def test_reproduce_command_recomposes_the_sweep_job():
     def plain(cfg):
         data = OmegaConf.to_container(cfg, resolve=False)
         # Run plumbing the sweep sets per job, not inputs to the episode.
-        for key in ("compose", "app_overrides", "logs_dir", "databases_dir", "record_video_dir"):
+        # ``repeat`` only numbers side-by-side copies of the same job.
+        for key in (
+            "compose", "app_overrides", "logs_dir", "databases_dir", "record_video_dir", "repeat",
+        ):
             data.pop(key, None)
         return data
 

@@ -67,7 +67,8 @@ Contacts is pinned to every task's desktop, so scores are not comparable with
   Contacts on the review step. The amount is read in either separator style
   ("18,50" is $18.50, "1.850,00" is $1,850.00) and the field reformats to
   what will be sent. A payment posts at once, dated on the pinned
-  `as_of_date`, and lowers the account's balances. Ledger rows gain
+  `as_of_date`, and lowers the account's balances, as a "Payment to {name}"
+  row (translated in the German and Mandarin packs). Ledger rows gain
   `counterparty` and `memo` (null except on payments).
 - **EVERYDAY CHECKING (...4417)**, Dana Reyes's own account, appended after
   the three business accounts in every content pack. Their ids and figures
@@ -98,7 +99,8 @@ Contacts is pinned to every task's desktop, so scores are not comparable with
 - `AppStateComparison` compares the files slice exactly (no fuzzy matching on
   file names).
 - `AppStateComparison` pairs payments before diffing, by exact payee, and
-  ignores a payment's date, description, memo and running balance. Null
+  ignores a payment's date, description, type, memo and running balance, so a
+  payment scores the same under every language pack. Null
   `counterparty`/`memo` keys are dropped, so targets that predate them match.
 - Contacts' New Contact form and the bank's Save to Contacts share one insert
   path (`contacts_app.add_contact`).
@@ -142,6 +144,27 @@ Contacts is pinned to every task's desktop, so scores are not comparable with
 - Messenger content packs moved to the handle-keyed `threads:` / `groups:`
   format. A pack still using the old name-keyed `chat_history` is refused at
   launch, with the new shape in the error.
+- **Git history rewritten without `tests/generated_screenshots/`**, the
+  `save_screenshots.py` output untracked in #144. Every commit SHA changed;
+  file contents are otherwise identical, short SHAs quoted in commit messages
+  were updated to match, and `v1.0-paper` points at its rewritten commit. A
+  fresh clone is about 40 MB instead of about 190 MB. A clone made before the
+  rewrite cannot pull: clone again, and carry over unpushed work with
+  `git cherry-pick` or `git format-patch` / `git am`.
+- **Reference screenshots are a canonical set.** `tests/reference_screenshots/`
+  holds every route at `default`, eight representative routes each at
+  `theme_dark` and `german`, and todo at `layout_kanban_board` (45 images;
+  it was 5, and 3 had names the harness no longer produces, so only todo and
+  maps were ever compared). `tests/test_reference_screenshots.py` keeps
+  `default` covering every route, with each image named after a real route
+  and variation and at the capture size. UI questions read
+  `tests/reference_screenshots/default/`. `TESTING.md` says how to refresh a
+  baseline.
+- `tests/generated_screenshots/` is no longer tracked: it is
+  `save_screenshots.py` output (403 PNGs, 58.7 MB) and is now gitignored.
+- The shop UI question templates are stale: they describe the search-results
+  page from before the shop rewrite, and the `fashion` / `home_kitchen`
+  routes no longer exist. They are flagged in `templates.py` until rewritten.
 
 ### Fixed
 
@@ -153,6 +176,13 @@ Contacts is pinned to every task's desktop, so scores are not comparable with
   Contacts, and the goal-variation sweep includes `apps/theme` like
   `config.yaml` does, so its runs may differ from earlier ones.
 - The todo "Add button" UI question's answer is the new-todo input row.
+- `mode=slurm_cluster` sweeps submit again. setuptools 82 removed
+  `pkg_resources`, which submitit 1.5.3 imported when submitting, so every
+  cluster sweep stopped with `ModuleNotFoundError` before submitting a job.
+  submitit is now 1.5.4.
+- `save_screenshots.py` exits 1 only on a mismatch. A capture with no
+  reference is listed as saved but not compared, instead of failing every
+  run on 23 missing references.
 
 ## [2.0.0] - 2026-10-23
 
