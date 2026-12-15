@@ -1039,9 +1039,10 @@ styles = Style("""
     .ct-dialog footer form { margin: 0; }
 
     /* avatar_grid: the list on top as tiles read across, the card underneath. */
-    .ct-avatar.is-sm { width: 36px; height: 36px; font-size: 0.85rem; }
+    /* In rem like its initials, so the two scale together with the root size. */
+    .ct-avatar.is-sm { width: 2.5rem; height: 2.5rem; font-size: 0.9rem; }
     .ct-root[data-layout="avatar_grid"] .ct-window:not(.is-single) {
-        grid-template-columns: 1fr; grid-template-rows: minmax(14rem, 55%) 1fr;
+        grid-template-columns: 1fr; grid-template-rows: minmax(10rem, 40%) 1fr;
     }
     .ct-root[data-layout="avatar_grid"] .ct-window:not(.is-single) .ct-listpane {
         border-right: 0; border-bottom: 1px solid var(--color-border);
@@ -1052,21 +1053,22 @@ styles = Style("""
         padding: calc(var(--space) * 0.5) calc(var(--space) * 1.25);
         border-bottom: 1px solid var(--color-border);
     }
-    /* Letter groups flow across the pane and wrap, each led by its letter as a
-       narrow label, so a letter with one contact costs one tile, not a row.
-       The groups keep their ids, so the A-Z strip still lands on them. */
+    /* Letter groups flow across the pane and wrap, each a bare run of tiles
+       under a small letter label, so a letter with one contact costs one tile,
+       not a row. The groups keep their ids, so the A-Z strip still lands on them. */
     .ct-root[data-layout="avatar_grid"] .ct-sections:has(.is-tile) {
         display: flex; flex-wrap: wrap; align-content: flex-start;
-        gap: calc(var(--space) * 0.6); padding: calc(var(--space) * 0.75);
+        gap: calc(var(--space) * 0.5) calc(var(--space) * 0.75);
+        padding: calc(var(--space) * 0.75) var(--space);
     }
     .ct-root[data-layout="avatar_grid"] .ct-section:has(.is-tile) {
-        display: flex; align-items: stretch; margin: 0;
-        border: 1px solid var(--color-border); border-radius: var(--radius); background: var(--color-bg);
+        position: relative; display: flex; flex-wrap: wrap; align-items: flex-start;
+        gap: calc(var(--space) * 0.25); max-width: 100%; margin: 0; padding-top: 1.1rem;
     }
     .ct-root[data-layout="avatar_grid"] .ct-section:has(.is-tile) > .ct-section-heading {
-        position: static; display: flex; align-items: center; justify-content: center;
-        min-width: 1.9rem; padding: 0 calc(var(--space) * 0.4);
-        border-bottom: 0; border-right: 1px solid var(--color-border); border-radius: var(--radius) 0 0 var(--radius);
+        position: absolute; top: 0; left: calc(var(--space) * 0.4);
+        padding: 0; background: none; border: 0;
+        font-size: 0.75rem; line-height: 1;
     }
     .ct-row.is-tile {
         align-items: center; gap: calc(var(--space) * 0.25); text-align: center; width: 6.5rem;
