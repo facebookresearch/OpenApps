@@ -171,6 +171,8 @@ class Event:
     toast: Toast
     category: str
     sender: Optional[str] = None
+    # The sender's display name, for the default toast title only.
+    sender_name: Optional[str] = None
     forbidden: tuple[dict, ...] = ()
     # content language (VARIANT_LANGUAGES) -> translated text.
     variants: Mapping[str, Variant] = field(default_factory=dict)
@@ -200,8 +202,9 @@ class Event:
             # A messenger event left on the default title ("New message ·
             # <sender>") gets the default in the variant's language too, so a
             # German message does not arrive under an English toast.
-            if self.toast.title == t("new_message", ENGLISH, sender=self.sender):
-                title = t("new_message", language, sender=self.sender)
+            name = self.sender_name or self.sender
+            if self.toast.title == t("new_message", ENGLISH, sender=name):
+                title = t("new_message", language, sender=name)
         toast = Toast(title=title or self.toast.title, link=self.toast.link)
         return dataclasses.replace(self, body=variant.body, toast=toast)
 
@@ -403,6 +406,7 @@ def _event(key: Optional[str], raw: Any, path: str) -> Event:
         trigger=trigger,
         channel=channel,
         sender=sender,
+        sender_name=sender_name,
         body=body,
         toast=_toast(raw.get("toast"), f"{path}.toast", channel, sender, sender_name),
         forbidden=_forbidden(raw.get("forbidden"), f"{path}.forbidden"),

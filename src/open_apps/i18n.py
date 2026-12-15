@@ -68,6 +68,12 @@ SHARED: dict[str, dict[str, str]] = {
         "german": "Anwendungen",
         "mandarin": "应用程序",
     },
+    "dismiss": {"english": "Dismiss", "german": "Schließen", "mandarin": "忽略"},
+    "dismiss_notification": {
+        "english": "Dismiss notification: {title}",
+        "german": "Benachrichtigung schließen: {title}",
+        "mandarin": "忽略通知：{title}",
+    },
     # --- window chrome: title-bar controls, named "<verb> <app>" -----------------
     # Whole phrases rather than verb + title: German puts the verb last.
     "close_window": {
