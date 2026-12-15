@@ -23,6 +23,9 @@ class _Prompt:
 
     def __init__(self, **_):
         self.prompt = HumanMessage("Add a todo.")
+        # VllmMainPrompt's fallback when an observation has no screenshot;
+        # the action parser renders the system prompt for it.
+        self.viewport = (1920, 1080)
 
     def _parse_answer(self, text: str) -> dict:
         return {"action": "noop()", "think": None}

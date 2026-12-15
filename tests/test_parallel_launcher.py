@@ -361,6 +361,8 @@ def test_every_job_records_the_sweep_command(catalogs, monkeypatch, tmp_path):
     monkeypatch.setattr(parallel_launcher, "create_job_configs", lambda _config: jobs)
     monkeypatch.setattr(parallel_launcher, "run_locally", lambda _c, js, *_: ran.extend(js))
     config.cluster, config.logs_dir, config.open_leaderboard = "local", str(tmp_path), False
+    # As CI runs it (`uv run -m pytest`): argv[0] is pytest's __main__.py.
+    monkeypatch.setattr(parallel_launcher.sys, "argv", ["/x/pytest/__main__.py"])
     parallel_launcher.launch_parallel(config, arguments=["agents=dummy", "themes=dark"])
     assert ran and {job.sweep_command for job in ran} == {
         "uv run launch_parallel_agents.py agents=dummy themes=dark"

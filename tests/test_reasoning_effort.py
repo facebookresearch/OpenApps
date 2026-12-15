@@ -26,6 +26,9 @@ def sent(monkeypatch):
         return SimpleNamespace(choices=[SimpleNamespace(message=msg)])
 
     monkeypatch.setattr(Completions, "create", fake_create)
+    # Nothing is sent, so no real key is needed -- and a real one in the
+    # environment is never read: CI has none, and a test must not need one.
+    monkeypatch.setenv("GPT55_API_KEY", "test-key-never-sent")
     return recorded
 
 

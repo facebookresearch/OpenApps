@@ -645,10 +645,13 @@ def launch_parallel(
     Path(config.logs_dir).chmod(0o755)
     print(f"Run directory: {config.logs_dir}")
     jobs = create_job_configs(config)
+    # The script as typed, when the sweep came from one; under `python -m`
+    # (pytest in CI, for one) argv[0] is a package's __main__.py, not a
+    # command anyone could rerun.
     script = Path(sys.argv[0]).name
     command = sweep_command(
         sys.argv[1:] if arguments is None else arguments,
-        script if script.endswith(".py") else "launch_parallel_agents.py",
+        script if script.endswith(".py") and script != "__main__.py" else "launch_parallel_agents.py",
     )
     for job_config in jobs:
         with open_dict(job_config):
