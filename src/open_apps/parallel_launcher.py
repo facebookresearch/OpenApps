@@ -1,6 +1,11 @@
-"""Shared entry points for task and agent sweeps, locally or on SLURM."""
+"""Shared entry points for task and agent sweeps, locally or on SLURM.
+
+``serve=vllm`` starts the agent's model server beside a local sweep for its
+length (:mod:`open_apps.serve`).
+"""
 
 import collections
+from contextlib import contextmanager
 import functools
 import json
 import multiprocessing
@@ -16,7 +21,7 @@ import sys
 import tempfile
 import time
 import traceback
-from typing import Callable, Optional, Sequence
+from typing import Callable, Iterator, Optional, Sequence
 import urllib.request
 import warnings
 
@@ -42,6 +47,9 @@ def normalize_cli_args(arguments: Sequence[str]) -> list[str]:
     selectors = []
     for argument in arguments:
         key, separator, value = argument.partition("=")
+        if separator and key == "themes":
+            selectors.append(theme_variations(parser, argument, arguments))
+            continue
         if not separator or key not in ("tasks", "agents"):
             normalized.append(argument)
             continue
@@ -81,6 +89,23 @@ def normalize_cli_args(arguments: Sequence[str]) -> list[str]:
         len(normalized),
     )
     return [*normalized[:insertion_point], *selectors, *normalized[insertion_point:]]
+
+
+def theme_variations(
+    parser: OverridesParser, argument: str, arguments: Sequence[str]
+) -> str:
+    """``themes=dark,default``: one app variation per theme, every app on it
+    (``parallel_tasks.app_variations=[["apps/theme=dark"], ...]``)."""
+    if any(a.startswith("parallel_tasks.app_variations=") for a in arguments):
+        raise ValueError("Choose either themes= or parallel_tasks.app_variations=, not both")
+    override = parser.parse_override(argument)
+    themes = (
+        list(override.sweep_iterator()) if override.is_sweep_override() else [override.value()]
+    )
+    if not themes or any(not isinstance(theme, str) or not theme for theme in themes):
+        raise ValueError("themes= requires nonempty theme names")
+    variations = [[f"apps/theme={theme.removesuffix('.yaml')}"] for theme in themes]
+    return f"parallel_tasks.app_variations={json.dumps(variations)}"
 
 
 #: Keys whose value a recorded sweep command hides: it is saved in every job's
@@ -148,6 +173,9 @@ def create_job_configs(
 
 #: ``agent.hostname=auto``: find the node serving the agent's model.
 AUTO_HOST = "auto"
+#: The ports ``auto`` tries after the agent's own, so several model servers
+#: can share a node, each on its own port.
+AUTO_PORTS = range(8000, 8010)
 
 
 def running_job_nodes() -> list[str]:
@@ -189,41 +217,50 @@ def find_vllm_host(
     api_key: Optional[str] = None,
     nodes: Optional[Sequence[str]] = None,
     probe: Callable[..., bool] = serves_model,
-) -> str:
-    """The first of this user's running job nodes serving ``model`` on
-    ``port``. It probes what each node serves, so it does not matter how the
-    vLLM job was started."""
+) -> tuple[str, str]:
+    """``(node, port)``: the first of this user's running job nodes serving
+    ``model``, on ``port`` or else one of :data:`AUTO_PORTS`. It probes what
+    each node serves, so it does not matter how the vLLM job was started."""
     if nodes is None:
         try:
             nodes = running_job_nodes()
         except (OSError, subprocess.CalledProcessError) as exc:
             raise RuntimeError(f"agent.hostname=auto needs SLURM's squeue: {exc}") from exc
     own = socket.gethostname().split(".")[0]
+    ports = [str(port)] + [str(p) for p in AUTO_PORTS if str(p) != str(port)]
     for node in [n for n in nodes if n != own] + [n for n in nodes if n == own]:
-        if probe(node, port, model, api_key):
-            return node
+        for candidate in ports:
+            if probe(node, candidate, model, api_key):
+                return node, candidate
     raise RuntimeError(
         f"agent.hostname=auto: none of your running jobs ({', '.join(nodes) or 'none'}) "
-        f"serves {model!r} on port {port}. Is the vLLM job running (squeue --me)? "
-        "Or set agent.hostname=<node>."
+        f"serves {model!r} on port {port} or {AUTO_PORTS.start}-{AUTO_PORTS.stop - 1}. "
+        "Is the vLLM job running (squeue --me)? Or set agent.hostname=<node>."
     )
 
 
 def resolve_auto_hostnames(
-    jobs: Sequence[DictConfig], find: Callable[..., str] = find_vllm_host
-) -> dict[tuple[str, str], str]:
-    """Point every job whose agent says ``hostname: auto`` at the node serving
-    its model, one lookup per (model, port). Returns what was found."""
+    jobs: Sequence[DictConfig], find: Callable[..., tuple[str, str]] = find_vllm_host
+) -> dict[tuple[str, str], tuple[str, str]]:
+    """Point every job whose agent says ``hostname: auto`` at the node and
+    port serving its model, one lookup per (model, port). Returns what was
+    found.
+
+    Only self-hosted (``client_type: vllm``) agents are looked up, so one
+    ``agent.hostname=auto`` covers an ``agents=`` sweep that mixes them with
+    hosted APIs, which ignore the hostname."""
     found: dict[tuple[str, str], str] = {}
     for job in jobs:
         agent = job.get("agent")
         if agent is None or agent.get("hostname") != AUTO_HOST:
             continue
+        if str(agent.get("client_type") or "vllm") != "vllm":
+            continue
         key = (str(agent.get("model_name")), str(agent.get("port") or 8000))
         if key not in found:
             found[key] = find(key[0], key[1], agent.get("api_key"))
         with open_dict(agent):
-            agent.hostname = found[key]
+            agent.hostname, agent.port = found[key]
     return found
 
 
@@ -528,6 +565,31 @@ def _stop_jobs(
         process.join()
 
 
+@contextmanager
+def served(config: DictConfig, jobs: list[DictConfig]) -> Iterator[Optional[object]]:
+    """With ``serve=vllm``, the model server for the jobs' self-hosted agent,
+    every such job pointed at it; else nothing."""
+    serve = config.get("serve")
+    if not serve:
+        yield None
+        return
+    from open_apps.serve import VLLM_CLIENTS, served_model, vllm_server
+
+    model = served_model(jobs)
+    if model is None:
+        print("serve=vllm: no job uses a self-hosted (vLLM) agent; nothing to serve")
+        yield None
+        return
+    vllm_jobs = [j for j in jobs if str(j.agent.get("client_type", "")) in VLLM_CLIENTS]
+    api_key = str(vllm_jobs[0].agent.get("api_key") or "AMI_RULZ")
+    with vllm_server(serve, model, api_key, Path(config.logs_dir) / "vllm.log") as server:
+        for job in vllm_jobs:
+            with open_dict(job):
+                job.agent.hostname = "127.0.0.1"
+                job.agent.port = str(server.port)
+        yield server
+
+
 def run_via_slurm(
     config: DictConfig,
     parallel_configs: list[DictConfig],
@@ -572,6 +634,11 @@ def launch_parallel(
             UserWarning,
             stacklevel=2,
         )
+    if config.get("serve") and cluster != "local":
+        raise ValueError(
+            "serve=vllm starts the server beside local jobs (mode=local). For a SLURM "
+            "sweep, start it with scripts/serve_vllm.sbatch and pass agent.hostname=auto."
+        )
     logs_root = Path(hydra.utils.to_absolute_path(str(config.logs_dir))).resolve()
     logs_root.mkdir(parents=True, exist_ok=True)
     config.logs_dir = tempfile.mkdtemp(prefix="run-", dir=logs_root)
@@ -589,7 +656,7 @@ def launch_parallel(
     for job_config in jobs:
         with open_dict(job_config):
             job_config.sweep_command = command
-    for (model, port), host in resolve_auto_hostnames(jobs).items():
+    for (model, _), (host, port) in resolve_auto_hostnames(jobs).items():
         print(f"agent.hostname=auto: {model} is served on {host}:{port}")
     if config.get("use_wandb"):
         print(f"W&B group: {label_wandb_runs(jobs, Path(config.logs_dir).name)}")
@@ -607,7 +674,8 @@ def launch_parallel(
     # (log_outputs/ by default), so the preview ranks the new runs among them.
     preview_root = logs_root.parent
     if cluster == "local":
-        run_locally(config, jobs, len(jobs), launcher_class)
+        with served(config, jobs):
+            run_locally(config, jobs, len(jobs), launcher_class)
         if config.get("open_leaderboard", True):
             from open_apps.results_preview import launch
 

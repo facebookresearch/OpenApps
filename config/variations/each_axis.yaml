@@ -1,0 +1,39 @@
+# @package _global_
+# Every task under every variation, one axis at a time: the baseline (default
+# theme, English, each app's default layout), then each other theme, each
+# other language and each set of alternate layouts, with everything else left
+# at the baseline. Axes are not crossed (no German x dark), so a cell's rate
+# moves with one change only, and a task costs 9 runs rather than 45.
+#
+#   uv run launch_parallel_agents.py agents=<a>,<b> tasks=default_tasks variations=each_axis
+#
+# Every cell names its theme: config_parallel_tasks.yaml's theme default is
+# `default` already, but saying so keeps each cell self-describing in the
+# results preview.
+parallel_tasks:
+  app_variations:
+    # the baseline
+    - ["apps/theme=default"]
+    # themes
+    - ["apps/theme=challenging_font"]
+    - ["apps/theme=dark"]
+    - ["apps/theme=material"]
+    - ["apps/theme=mono"]
+    # languages (apps/language switches every app and the desktop shell)
+    - ["apps/theme=default", "apps/language=german"]
+    - ["apps/theme=default", "apps/language=mandarin"]
+    # layouts: every app with tasks on its first alternate layout, then on its
+    # second (contacts and passwords have only one, so they sit the second
+    # out on their default). The start page's broken_logos is an adversarial
+    # perturbation, not a layout, and is left out.
+    - ["apps/theme=default", "apps/calendar/layout=agenda_first", "apps/todo/layout=kanban_board",
+       "apps/messenger/layout=split_inbox", "apps/maps/layout=bottom_sheet",
+       "apps/code_editor/layout=top_tree", "apps/start_page/layout=gallery",
+       "apps/contacts/layout=list_detail", "apps/files/layout=folder_tabs",
+       "apps/openbanking/layout=card_list", "apps/onlineshop/layout=grid",
+       "apps/passwords/layout=list_detail"]
+    - ["apps/theme=default", "apps/calendar/layout=sidebar_nav", "apps/todo/layout=grouped_sections",
+       "apps/messenger/layout=compact_list", "apps/maps/layout=sidebar_left",
+       "apps/code_editor/layout=sidebar_right", "apps/start_page/layout=clickable_logos",
+       "apps/files/layout=icons", "apps/openbanking/layout=grouped_by_date",
+       "apps/onlineshop/layout=compact_table"]

@@ -100,6 +100,12 @@ Contacts is pinned to every task's desktop, so scores are not comparable with
   it finishes (`open_leaderboard=false` turns that off); `--out` writes one
   self-contained HTML file to share. Shared pages leave out API keys, model
   servers, paths and cluster settings. See `docs/results-preview.md`.
+- Sweeps: `serve=vllm` starts the agent's model server beside a local sweep
+  and stops it after; `agent.hostname=auto` also tries ports 8000-8009 (so
+  several servers can share a node) and skips hosted-API agents in a mixed
+  `agents=` sweep; `themes=a,b` makes one app variation per theme; and
+  `variations=each_axis` / `each_axis_phone` name the baseline plus every other
+  theme, language and set of alternate layouts, one change at a time.
 
 ### Changed
 

@@ -33,7 +33,14 @@ defaults:
   # Last, so `apps/language=german` can override each app's content group
   # (see config.yaml).
   - apps/language: null
+  # serve=vllm starts the agent's model server beside a local sweep
+  # (config/serve/vllm.yaml); none by default.
+  - serve: null
   - _self_
+  # A named set of app variations (config/variations/), e.g.
+  # `variations=each_axis`. After _self_, so it replaces the ad-hoc
+  # app_variations below.
+  - variations: null
 
 # runs multiple tasks for each app variation in parallel
 parallel_tasks:
