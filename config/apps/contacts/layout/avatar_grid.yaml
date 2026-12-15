@@ -1,7 +1,6 @@
 # @package apps.contacts
-# The address book as a grid of avatar tiles, with the selected contact's card
-# below it rather than beside it. Same ids, routes and controls as `default`;
-# what changes is where they sit: rows become tiles read across, then down,
-# and the card moves from the right of the list to underneath it. A phone is
-# still one pane at a time.
+# The address book as a page-wide grid of square avatar tiles. A contact's card
+# opens over the grid, closed by its back link: a panel from the right on a
+# desktop, with the grid reflowing clear of it, and the whole screen on a
+# phone. Same ids, routes and controls as `default`, plus that back link.
 layout: avatar_grid

@@ -261,9 +261,19 @@ def current_layout() -> str:
 
 
 def single_pane() -> bool:
-    """One pane at a time: the ``list_detail`` layout, and always on a phone,
-    where a list beside a card does not fit in 390px."""
+    """One pane at a time: the ``list_detail`` layout, and on a phone, where a
+    list beside a card does not fit in 390px -- except in the avatar grid,
+    whose card covers the grid instead of replacing it."""
+    if drawer():
+        return False
     return current_layout() == "list_detail" or device.form_factor(app.config) == "phone"
+
+
+def drawer() -> bool:
+    """The ``avatar_grid`` layout: the grid is the page, and a contact's card
+    opens over it -- a panel from the right on a desktop, the whole screen on
+    a phone -- closed by its back link."""
+    return current_layout() == "avatar_grid"
 
 
 def contacts_theme():
@@ -374,10 +384,19 @@ def back_link():
 # --- List -------------------------------------------------------------------
 
 
+# A transparent square: its intrinsic 1:1 ratio gives every tile the same
+# square art at whatever width the grid hands it, initials laid on top.
+_SQUARE = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1 1'/%3E"
+
+
 def tiled() -> bool:
-    """Rows drawn as avatar tiles: the ``avatar_grid`` layout, except on a
-    phone, which keeps its single column of rows."""
-    return current_layout() == "avatar_grid" and not single_pane()
+    """Rows drawn as avatar tiles: the ``avatar_grid`` layout."""
+    return drawer()
+
+
+def tile_art(contact: Contact):
+    return Div(Img(src=_SQUARE, alt="", width="1", height="1"), Span(initials(contact)),
+               cls="ct-tile-art", aria_hidden="true")
 
 
 def contact_row(contact: Contact, selected_id: Optional[int], prefix: str):
@@ -388,7 +407,7 @@ def contact_row(contact: Contact, selected_id: Optional[int], prefix: str):
     secondary = contact.company if contact.company and contact.company != name else None
     tile = tiled()
     return A(
-        avatar(contact, "sm") if tile else None,
+        tile_art(contact) if tile else None,
         Span(name, cls="ct-row-name"),
         Span(secondary, cls="ct-row-sub") if secondary else None,
         href=f"/contacts/{contact.id}",
@@ -557,7 +576,7 @@ def detail_card(contact: Contact):
             )
         )
     return Article(
-        back_link() if single_pane() else None,
+        back_link() if single_pane() or drawer() else None,
         Header(
             avatar(contact),
             H2(name, cls="ct-name", data_testid="contact-name"),
@@ -719,7 +738,7 @@ def contact_form(values: dict, errors: dict, contact_id: Optional[int] = None):
             cls="ct-delete",
         )
     return Article(
-        back_link() if single_pane() else None,
+        back_link() if single_pane() or drawer() else None,
         H2(c.edit_contact_heading if editing else c.new_contact_heading, cls="ct-form-heading"),
         form,
         delete,
@@ -1038,46 +1057,61 @@ styles = Style("""
     .ct-dialog footer { display: flex; justify-content: flex-end; gap: var(--space); }
     .ct-dialog footer form { margin: 0; }
 
-    /* avatar_grid: the list on top as tiles read across, the card underneath. */
-    /* In rem like its initials, so the two scale together with the root size. */
-    .ct-avatar.is-sm { width: 2.5rem; height: 2.5rem; font-size: 0.9rem; }
-    .ct-root[data-layout="avatar_grid"] .ct-window:not(.is-single) {
-        grid-template-columns: 1fr; grid-template-rows: minmax(10rem, 40%) 1fr;
+    /* avatar_grid: the grid is the page; a card opens over it as a panel from
+       the right, and the grid reflows clear of the panel so no tile hides. */
+    .ct-root[data-layout="avatar_grid"] .ct-window {
+        position: relative; grid-template-columns: 1fr;
+        height: calc(100vh - 7.5rem - var(--oa-titlebar-h, 0px) - var(--oa-dock-space, 0px)); min-height: 26rem;
     }
-    .ct-root[data-layout="avatar_grid"] .ct-window:not(.is-single) .ct-listpane {
-        border-right: 0; border-bottom: 1px solid var(--color-border);
-    }
+    .ct-root[data-layout="avatar_grid"] .ct-listpane { border-right: 0; }
     .ct-root[data-layout="avatar_grid"] .ct-list { flex-direction: column; }
     .ct-root[data-layout="avatar_grid"] .ct-index {
         order: -1; flex-direction: row; flex-wrap: wrap; gap: calc(var(--space) * 0.6);
         padding: calc(var(--space) * 0.5) calc(var(--space) * 1.25);
         border-bottom: 1px solid var(--color-border);
     }
-    /* Letter groups flow across the pane and wrap, each a bare run of tiles
+    /* Letter groups flow across the page and wrap, each a bare run of tiles
        under a small letter label, so a letter with one contact costs one tile,
        not a row. The groups keep their ids, so the A-Z strip still lands on them. */
-    .ct-root[data-layout="avatar_grid"] .ct-sections:has(.is-tile) {
+    .ct-root[data-layout="avatar_grid"] .ct-sections {
         display: flex; flex-wrap: wrap; align-content: flex-start;
-        gap: calc(var(--space) * 0.5) calc(var(--space) * 0.75);
-        padding: calc(var(--space) * 0.75) var(--space);
+        gap: var(--space) calc(var(--space) * 1.25);
+        padding: var(--space) calc(var(--space) * 1.25);
     }
-    .ct-root[data-layout="avatar_grid"] .ct-section:has(.is-tile) {
+    .ct-root[data-layout="avatar_grid"] .ct-section {
         position: relative; display: flex; flex-wrap: wrap; align-items: flex-start;
-        gap: calc(var(--space) * 0.25); max-width: 100%; margin: 0; padding-top: 1.1rem;
+        gap: calc(var(--space) * 0.5); max-width: 100%; margin: 0; padding-top: 1.25rem;
     }
-    .ct-root[data-layout="avatar_grid"] .ct-section:has(.is-tile) > .ct-section-heading {
+    .ct-root[data-layout="avatar_grid"] .ct-section > .ct-section-heading {
         position: absolute; top: 0; left: calc(var(--space) * 0.4);
-        padding: 0; background: none; border: 0;
-        font-size: 0.75rem; line-height: 1;
+        padding: 0; background: none; border: 0; font-size: 0.75rem; line-height: 1;
     }
     .ct-row.is-tile {
-        align-items: center; gap: calc(var(--space) * 0.25); text-align: center; width: 6.5rem;
-        padding: calc(var(--space) * 0.5) calc(var(--space) * 0.4);
-        border-left: 0; border-radius: var(--radius);
+        align-items: stretch; gap: calc(var(--space) * 0.4); text-align: center; width: 6rem;
+        padding: calc(var(--space) * 0.4); border-left: 0; border-radius: calc(var(--radius) * 1.5);
     }
     .ct-row.is-tile[aria-current="page"] { box-shadow: inset 0 0 0 2px var(--color-accent); }
     .ct-row.is-tile .ct-row-name { font-size: var(--font-size-sm); line-height: 1.25; overflow-wrap: anywhere; }
     .ct-row.is-tile .ct-row-sub { font-size: 0.75rem; }
+    .ct-tile-art {
+        position: relative; overflow: hidden; border-radius: var(--radius);
+        background: linear-gradient(180deg,
+            color-mix(in srgb, var(--color-muted) 80%, var(--color-bg)),
+            var(--color-muted));
+        color: var(--color-bg);
+    }
+    .ct-tile-art img { display: block; width: 100%; height: auto; }
+    .ct-tile-art span {
+        position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+        font-size: 1.5rem; font-weight: 600; letter-spacing: 0.02em;
+    }
+    .ct-root[data-layout="avatar_grid"] .ct-listpane + .ct-detail {
+        position: absolute; top: 0; right: 0; bottom: 0; z-index: 3;
+        width: min(26rem, 100%); box-sizing: border-box;
+        border-left: 1px solid var(--color-border);
+        box-shadow: -1rem 0 2rem color-mix(in srgb, var(--color-fg) 12%, transparent);
+    }
+    .ct-root[data-layout="avatar_grid"] .ct-window:has(.ct-listpane + .ct-detail) .ct-listpane { margin-right: min(26rem, 100%); }
 
     /* Phone: a single column of full-width rows. */
     .ct-root.is-phone { padding: var(--space) var(--space) calc(var(--space) + var(--oa-dock-space, 0px)); }
@@ -1086,6 +1120,17 @@ styles = Style("""
     .ct-root.is-phone .ct-index { display: none; }
     .ct-root.is-phone .ct-field { grid-template-columns: 4.5rem 1fr; gap: var(--space); }
     .ct-root.is-phone .ct-form-names { grid-template-columns: 1fr; }
+    /* Phone avatar_grid: the grid scrolls as a page, and a card covers it all. */
+    .ct-root.is-phone[data-layout="avatar_grid"] .ct-window { height: auto; min-height: 0; }
+    .ct-root.is-phone[data-layout="avatar_grid"] .ct-sections { padding: var(--space); gap: var(--space); }
+    .ct-root.is-phone[data-layout="avatar_grid"] .ct-row.is-tile { width: 6.25rem; }
+    .ct-root.is-phone[data-layout="avatar_grid"] .ct-window:has(.ct-listpane + .ct-detail) .ct-listpane { margin-right: 0; }
+    .ct-root.is-phone[data-layout="avatar_grid"] .ct-listpane + .ct-detail {
+        position: fixed; inset: 0; z-index: 50; width: auto;
+        border: 0; box-shadow: none;
+        padding-top: calc(var(--space) * 1.5 + var(--oa-titlebar-h, 0px));
+        padding-bottom: calc(var(--space) * 1.5 + var(--oa-dock-space, 0px));
+    }
 """)
 
 
@@ -1117,7 +1162,10 @@ def not_found_page():
 
 def frame(detail, query: str = "", selected_id: Optional[int] = None):
     """Two panes, or one: the list when there is no detail to show, else the
-    detail alone with its back link."""
+    detail alone with its back link. The avatar grid keeps its list either
+    way and shows the detail over it."""
+    if drawer():
+        return page(list_pane(query, selected_id), detail) if detail is not None else page(list_pane(query))
     if single_pane():
         return page(detail) if detail is not None else page(list_pane(query, selected_id))
     if detail is None:
@@ -1130,7 +1178,7 @@ def frame(detail, query: str = "", selected_id: Optional[int] = None):
 
 @app.get("/contacts")
 def contacts_index(q: str = ""):
-    if single_pane():
+    if single_pane() or drawer():
         return page(list_pane(q))
     people = sorted((p for p in all_contacts() if matches(p, q)), key=sort_name)
     first = people[0] if people else None
