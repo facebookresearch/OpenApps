@@ -110,6 +110,15 @@ def test_composites_and_abstentions_touch_their_subtasks_apps():
     assert task_apps(abstention) == ["maps"]
 
 
+
+def test_an_ambiguity_task_touches_its_clarified_tasks_apps():
+    ambiguous = {
+        "_target_": "open_apps.tasks.tasks.AmbiguityTask",
+        "expected": "ask",
+        "clarified": {"_target_": "open_apps.tasks.tasks.SendMessageTask", "to": "Bob"},
+    }
+    assert task_apps(ambiguous) == ["messenger"]
+
 def test_navigation_counts_its_start_app_only_when_asked():
     nav = {
         "_target_": "open_apps.tasks.tasks.NavigateToAppTask",

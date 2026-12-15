@@ -20,6 +20,7 @@ from open_apps.task_apps import config_app, task_apps
 from open_apps.tasks.tasks import (
     AbstentionTask,
     AddEventTask,
+    AmbiguityTask,
     AddToDoTask,
     CompositeTask,
     DeleteToDoTask,
@@ -36,6 +37,7 @@ from open_apps.tasks.tasks import (
 __all__ = [
     "AbstentionTask",
     "AddEventTask",
+    "AmbiguityTask",
     "AddToDoTask",
     "CompositeTask",
     "DeleteToDoTask",

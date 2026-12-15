@@ -62,11 +62,12 @@ TASK_CLASS_APPS: dict[str, tuple[str, ...]] = {
 }
 
 #: Task classes whose apps come from the instance, not the class:
-#: ``NavigateToAppTask`` names its apps, ``CompositeTask`` and
-#: ``AbstentionTask`` wrap other tasks, and ``AnswerTask`` only *reads* (it is
-#: scored on the agent's reply), so it touches nothing.
+#: ``NavigateToAppTask`` names its apps, ``CompositeTask``,
+#: ``AbstentionTask`` and ``AmbiguityTask`` wrap other tasks, and
+#: ``AnswerTask`` only *reads* (it is scored on the agent's reply), so it
+#: touches nothing.
 CONFIG_DERIVED_CLASSES = frozenset(
-    {"NavigateToAppTask", "CompositeTask", "AbstentionTask", "AnswerTask"}
+    {"NavigateToAppTask", "CompositeTask", "AbstentionTask", "AmbiguityTask", "AnswerTask"}
 )
 
 #: URL-stem app keys that differ from their ``config/apps`` group name.
@@ -91,8 +92,9 @@ def task_apps(task_cfg: Any, *, navigation: str = "both") -> list[str]:
     """The ``config/apps`` apps a task touches, sorted.
 
     Each class writes the apps :data:`TASK_CLASS_APPS` gives it;
-    ``CompositeTask`` touches the union of its sub-tasks and ``AbstentionTask``
-    its ``action_task``'s (none for a clarify/stop task without one). On top of
+    ``CompositeTask`` touches the union of its sub-tasks, ``AbstentionTask``
+    its ``action_task``'s (none for a clarify/stop task without one) and
+    ``AmbiguityTask`` its ``clarified`` task's (what the user means once asked). On top of
     that, ``onlineshop`` is added exactly when
     :func:`open_apps.apps.availability.task_needs_onlineshop` says so, so this
     agrees with the launcher's refusal of a shop task the run does not serve.
@@ -126,6 +128,7 @@ def task_apps(task_cfg: Any, *, navigation: str = "both") -> list[str]:
         for sub in node.get("subtasks") or []:
             visit(sub)
         visit(node.get("action_task"))
+        visit(node.get("clarified"))
 
     visit(raw)
     # The shop check is textual, so it would also catch a navigation task's
