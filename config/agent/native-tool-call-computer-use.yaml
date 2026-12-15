@@ -6,7 +6,8 @@
 # renders the reply back to <tool_call> text for the qwen3vl action_parser (same
 # actions, answer and terminate included, and the same 0-1000 coordinate space
 # as Qwen3.6-VL-computer-use). Serve with `--enable-auto-tool-choice
-# --tool-call-parser <family>` and support for strict tool schemas. Inherited by DeepSeek-V4.1-Flash-computer-use.yaml.
+# --tool-call-parser <family>` and support for strict tool schemas. Inherited by
+# DeepSeek-V4.1-Flash-computer-use.yaml.
 defaults:
 - Qwen3.6-VL-computer-use
 - _self_
