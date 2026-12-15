@@ -1,12 +1,19 @@
-"""Shared entry points for task and agent sweeps, locally or on SLURM."""
+"""Shared entry points for task and agent sweeps, locally or on SLURM.
+
+``serve=vllm`` starts the agent's model server beside a local sweep for its
+length (:mod:`open_apps.serve`).
+"""
 
 import collections
+from contextlib import contextmanager
 import functools
 import json
 import multiprocessing
 import multiprocessing.connection
 import os
 from pathlib import Path
+import re
+import shlex
 import signal
 import socket
 import subprocess
@@ -14,7 +21,8 @@ import sys
 import tempfile
 import time
 import traceback
-from typing import Callable, Optional, Sequence
+from typing import Callable, Iterator, Optional, Sequence
+import urllib.error
 import urllib.request
 import warnings
 
@@ -40,6 +48,9 @@ def normalize_cli_args(arguments: Sequence[str]) -> list[str]:
     selectors = []
     for argument in arguments:
         key, separator, value = argument.partition("=")
+        if separator and key == "themes":
+            selectors.append(theme_variations(parser, argument, arguments))
+            continue
         if not separator or key not in ("tasks", "agents"):
             normalized.append(argument)
             continue
@@ -79,6 +90,37 @@ def normalize_cli_args(arguments: Sequence[str]) -> list[str]:
         len(normalized),
     )
     return [*normalized[:insertion_point], *selectors, *normalized[insertion_point:]]
+
+
+def theme_variations(
+    parser: OverridesParser, argument: str, arguments: Sequence[str]
+) -> str:
+    """``themes=dark,default``: one app variation per theme, every app on it
+    (``parallel_tasks.app_variations=[["apps/theme=dark"], ...]``)."""
+    if any(a.startswith("parallel_tasks.app_variations=") for a in arguments):
+        raise ValueError("Choose either themes= or parallel_tasks.app_variations=, not both")
+    override = parser.parse_override(argument)
+    themes = (
+        list(override.sweep_iterator()) if override.is_sweep_override() else [override.value()]
+    )
+    if not themes or any(not isinstance(theme, str) or not theme for theme in themes):
+        raise ValueError("themes= requires nonempty theme names")
+    variations = [[f"apps/theme={theme.removesuffix('.yaml')}"] for theme in themes]
+    return f"parallel_tasks.app_variations={json.dumps(variations)}"
+
+
+#: Keys whose value a recorded sweep command hides: it is saved in every job's
+#: config.yaml and shown on the results page.
+_SECRET_KEY = re.compile(r"api_?key|access_key|secret|password|session_token", re.IGNORECASE)
+
+
+def sweep_command(arguments: Sequence[str], script: str = "launch_parallel_agents.py") -> str:
+    """The sweep's command line as typed, secret values hidden."""
+    shown = []
+    for argument in arguments:
+        key, separator, _ = argument.partition("=")
+        shown.append(f"{key}=REDACTED" if separator and _SECRET_KEY.search(key) else argument)
+    return shlex.join(["uv", "run", script, *shown])
 
 
 def create_job_configs(
@@ -132,6 +174,9 @@ def create_job_configs(
 
 #: ``agent.hostname=auto``: find the node serving the agent's model.
 AUTO_HOST = "auto"
+#: The ports ``auto`` tries after the agent's own, so several model servers
+#: can share a node, each on its own port.
+AUTO_PORTS = range(8000, 8010)
 
 
 def running_job_nodes() -> list[str]:
@@ -173,41 +218,50 @@ def find_vllm_host(
     api_key: Optional[str] = None,
     nodes: Optional[Sequence[str]] = None,
     probe: Callable[..., bool] = serves_model,
-) -> str:
-    """The first of this user's running job nodes serving ``model`` on
-    ``port``. It probes what each node serves, so it does not matter how the
-    vLLM job was started."""
+) -> tuple[str, str]:
+    """``(node, port)``: the first of this user's running job nodes serving
+    ``model``, on ``port`` or else one of :data:`AUTO_PORTS`. It probes what
+    each node serves, so it does not matter how the vLLM job was started."""
     if nodes is None:
         try:
             nodes = running_job_nodes()
         except (OSError, subprocess.CalledProcessError) as exc:
             raise RuntimeError(f"agent.hostname=auto needs SLURM's squeue: {exc}") from exc
     own = socket.gethostname().split(".")[0]
+    ports = [str(port)] + [str(p) for p in AUTO_PORTS if str(p) != str(port)]
     for node in [n for n in nodes if n != own] + [n for n in nodes if n == own]:
-        if probe(node, port, model, api_key):
-            return node
+        for candidate in ports:
+            if probe(node, candidate, model, api_key):
+                return node, candidate
     raise RuntimeError(
         f"agent.hostname=auto: none of your running jobs ({', '.join(nodes) or 'none'}) "
-        f"serves {model!r} on port {port}. Is the vLLM job running (squeue --me)? "
-        "Or set agent.hostname=<node>."
+        f"serves {model!r} on port {port} or {AUTO_PORTS.start}-{AUTO_PORTS.stop - 1}. "
+        "Is the vLLM job running (squeue --me)? Or set agent.hostname=<node>."
     )
 
 
 def resolve_auto_hostnames(
-    jobs: Sequence[DictConfig], find: Callable[..., str] = find_vllm_host
-) -> dict[tuple[str, str], str]:
-    """Point every job whose agent says ``hostname: auto`` at the node serving
-    its model, one lookup per (model, port). Returns what was found."""
+    jobs: Sequence[DictConfig], find: Callable[..., tuple[str, str]] = find_vllm_host
+) -> dict[tuple[str, str], tuple[str, str]]:
+    """Point every job whose agent says ``hostname: auto`` at the node and
+    port serving its model, one lookup per (model, port). Returns what was
+    found.
+
+    Only self-hosted (``client_type: vllm``) agents are looked up, so one
+    ``agent.hostname=auto`` covers an ``agents=`` sweep that mixes them with
+    hosted APIs, which ignore the hostname."""
     found: dict[tuple[str, str], str] = {}
     for job in jobs:
         agent = job.get("agent")
         if agent is None or agent.get("hostname") != AUTO_HOST:
             continue
+        if str(agent.get("client_type") or "vllm") != "vllm":
+            continue
         key = (str(agent.get("model_name")), str(agent.get("port") or 8000))
         if key not in found:
             found[key] = find(key[0], key[1], agent.get("api_key"))
         with open_dict(agent):
-            agent.hostname = found[key]
+            agent.hostname, agent.port = found[key]
     return found
 
 
@@ -238,6 +292,48 @@ def run_task(
     launcher_class(config).launch()
 
 
+def shard_indices(num_jobs: int, shard_index: int = 0, num_shards: int = 1) -> list[int]:
+    """The job ids one local process runs when a sweep is split ``num_shards``
+    ways: every ``num_shards``-th id from ``shard_index`` (round-robin, so each
+    shard gets a mix of blocks rather than all the long ones)."""
+    if num_shards < 1 or not 0 <= shard_index < num_shards:
+        raise ValueError(
+            f"need 0 <= shard_index < num_shards, got {shard_index}/{num_shards}"
+        )
+    return list(range(shard_index, num_jobs, num_shards))
+
+
+def wait_for_url(url: str, timeout_s: float, poll_s: float = 10.0) -> None:
+    """Block until ``url`` answers 200 (e.g. a vLLM server's ``/health``).
+
+    Composing a suite takes minutes, so benchmark_one.sbatch starts its shards
+    alongside the server and has them wait here, after composing and before
+    the first episode, rather than idling the GPU through both in turn.
+    """
+    # The server is local or cluster-internal; an inherited proxy would only
+    # turn every probe into a timeout.
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    deadline = time.monotonic() + timeout_s
+    while True:
+        try:
+            with opener.open(url, timeout=5) as response:
+                if response.status == 200:
+                    print(f"{url} is up.")
+                    return
+        except (urllib.error.URLError, OSError, ValueError):
+            pass
+        if time.monotonic() >= deadline:
+            raise TimeoutError(f"{url} did not answer within {timeout_s:.0f}s")
+        print(f"Waiting for {url} ...")
+        time.sleep(poll_s)
+
+
+def local_shard(config: DictConfig) -> tuple[int, int]:
+    """``(shard_index, num_shards)`` from config/mode/local.yaml (``(0, 1)``
+    when the mode does not define them)."""
+    return int(config.get("shard_index", 0) or 0), int(config.get("num_shards", 1) or 1)
+
+
 #: File each concurrent local job's stdout and stderr go to, inside its logs_dir.
 RUN_LOG = "run.log"
 
@@ -250,29 +346,59 @@ def run_locally(
 ) -> None:
     """Run the jobs on this machine: one at a time in this process, streaming
     to the terminal (``max_parallel=1``, the default), or ``max_parallel`` at
-    a time, each in its own process writing to ``<job logs_dir>/run.log``."""
+    a time, each in its own process writing to ``<job logs_dir>/run.log``.
+
+    ``shard_index``/``num_shards`` (config/mode/local.yaml) split one sweep
+    across several processes on the same machine -- scripts/benchmark_one.sbatch
+    runs eight against one vLLM server, which batches their requests. Job ids
+    stay global, so the shards' job directories and web-app port windows never
+    collide; give every shard the same ``logs_dir`` root.
+    ``continue_on_error`` keeps a one-at-a-time run going past a job that
+    raises, lists the failed ids at the end and exits non-zero; a concurrent
+    run always carries on past a failed job.
+    """
+    shard_index, num_shards = local_shard(config)
+    selected = set(shard_indices(num_jobs, shard_index, num_shards))
+    jobs = [job for job in parallel_configs if job.job_id in selected]
+    if num_shards > 1:
+        print(f"Shard {shard_index}/{num_shards}: {len(jobs)} of {num_jobs} jobs.")
+    if config.get("wait_for_url"):
+        wait_for_url(
+            str(config.wait_for_url), int(config.get("wait_for_url_timeout_s", 5400))
+        )
     max_parallel = int(config.get("max_parallel", 1) or 1)
     if max_parallel <= 1:
+        continue_on_error = bool(config.get("continue_on_error", False))
+        failed: list[int] = []
         try:
             # SIGTERM too, so `kill` unwinds through the job's `finally` (which
             # stops its web app) instead of leaving the web app serving.
             with _Interrupts():
-                for job_config in parallel_configs:
+                for job_config in jobs:
                     print(f"\n=== Running local job {job_config.job_id + 1}/{num_jobs} ===")
-                    run_task(job_config, launcher_class)
+                    try:
+                        run_task(job_config, launcher_class)
+                    except Exception as exc:  # noqa: BLE001 -- opt-in, for unattended sweeps
+                        if not continue_on_error:
+                            raise
+                        print(f"Local job {job_config.job_id} failed, continuing: {exc!r}")
+                        failed.append(job_config.job_id)
         except KeyboardInterrupt as stopped:
             # The job's own `finally` has stopped its web app; the rest never start.
             raise _sweep_stopped_exit(stopped) from None
-        print(f"\nFinished {num_jobs} local jobs.")
+        print(f"\nFinished {len(jobs) - len(failed)}/{len(jobs)} local jobs.")
+        if failed:
+            print(f"Failed job ids: {failed}. Re-run them; pack takes several logs dirs.")
+            raise SystemExit(1)
         return
-    print(f"Running {num_jobs} local jobs, {max_parallel} at a time; each logs to <job>/{RUN_LOG}")
+    print(f"Running {len(jobs)} local jobs, {max_parallel} at a time; each logs to <job>/{RUN_LOG}")
     task = functools.partial(run_task, launcher_class=launcher_class)
     try:
-        failures = run_concurrently(parallel_configs, max_parallel, task)
+        failures = run_concurrently(jobs, max_parallel, task)
     except KeyboardInterrupt as stopped:
         # The jobs are already stopped; spare the user a traceback.
         raise _sweep_stopped_exit(stopped) from None
-    print(f"\nFinished {num_jobs} local jobs: {num_jobs - len(failures)} ok, {len(failures)} failed.")
+    print(f"\nFinished {len(jobs)} local jobs: {len(jobs) - len(failures)} ok, {len(failures)} failed.")
     if failures:
         raise SystemExit(1)
 
@@ -512,6 +638,31 @@ def _stop_jobs(
         process.join()
 
 
+@contextmanager
+def served(config: DictConfig, jobs: list[DictConfig]) -> Iterator[Optional[object]]:
+    """With ``serve=vllm``, the model server for the jobs' self-hosted agent,
+    every such job pointed at it; else nothing."""
+    serve = config.get("serve")
+    if not serve:
+        yield None
+        return
+    from open_apps.serve import VLLM_CLIENTS, served_model, vllm_server
+
+    model = served_model(jobs)
+    if model is None:
+        print("serve=vllm: no job uses a self-hosted (vLLM) agent; nothing to serve")
+        yield None
+        return
+    vllm_jobs = [j for j in jobs if str(j.agent.get("client_type", "")) in VLLM_CLIENTS]
+    api_key = str(vllm_jobs[0].agent.get("api_key") or "AMI_RULZ")
+    with vllm_server(serve, model, api_key, Path(config.logs_dir) / "vllm.log") as server:
+        for job in vllm_jobs:
+            with open_dict(job):
+                job.agent.hostname = "127.0.0.1"
+                job.agent.port = str(server.port)
+        yield server
+
+
 def run_via_slurm(
     config: DictConfig,
     parallel_configs: list[DictConfig],
@@ -532,9 +683,16 @@ def run_via_slurm(
 
 
 def launch_parallel(
-    config: DictConfig, launcher_class: type[AgentLauncher] = AgentLauncher
+    config: DictConfig,
+    launcher_class: type[AgentLauncher] = AgentLauncher,
+    arguments: Optional[Sequence[str]] = None,
 ) -> list[submitit.Job]:
-    """Run a sweep using an importable launcher class, including downstream ones."""
+    """Run a sweep using an importable launcher class, including downstream ones.
+
+    ``arguments`` are the command-line arguments as typed, before
+    :func:`normalize_cli_args` (default: ``sys.argv[1:]``). Every job records
+    them as ``sweep_command``, which the results page shows under its table.
+    """
     cluster = config.get("cluster")
     if cluster not in ("local", "slurm"):
         raise ValueError(f"cluster={cluster} is not supported for parallel agents")
@@ -549,13 +707,32 @@ def launch_parallel(
             UserWarning,
             stacklevel=2,
         )
+    if config.get("serve") and cluster != "local":
+        raise ValueError(
+            "serve=vllm starts the server beside local jobs (mode=local). For a SLURM "
+            "sweep, start it with scripts/serve_vllm.sbatch and pass agent.hostname=auto."
+        )
     logs_root = Path(hydra.utils.to_absolute_path(str(config.logs_dir))).resolve()
     logs_root.mkdir(parents=True, exist_ok=True)
     config.logs_dir = tempfile.mkdtemp(prefix="run-", dir=logs_root)
     Path(config.logs_dir).chmod(0o755)
     print(f"Run directory: {config.logs_dir}")
     jobs = create_job_configs(config)
-    for (model, port), host in resolve_auto_hostnames(jobs).items():
+    # Always say how big the sweep is before anything is queued (a
+    # `benchmark=` suite also prints its per-block breakdown above).
+    print(f"{len(jobs)} runs in this sweep.")
+    # The script as typed, when the sweep came from one; under `python -m`
+    # (pytest in CI, for one) argv[0] is a package's __main__.py, not a
+    # command anyone could rerun.
+    script = Path(sys.argv[0]).name
+    command = sweep_command(
+        sys.argv[1:] if arguments is None else arguments,
+        script if script.endswith(".py") and script != "__main__.py" else "launch_parallel_agents.py",
+    )
+    for job_config in jobs:
+        with open_dict(job_config):
+            job_config.sweep_command = command
+    for (model, _), (host, port) in resolve_auto_hostnames(jobs).items():
         print(f"agent.hostname=auto: {model} is served on {host}:{port}")
     if config.get("use_wandb"):
         print(f"W&B group: {label_wandb_runs(jobs, Path(config.logs_dir).name)}")
@@ -569,8 +746,22 @@ def launch_parallel(
             f"job {job_config.job_id}: {task_label} {agent_label} "
             f"{list(job_config.app_overrides)}"
         )
+    # The configured root's parent holds this sweep beside earlier ones
+    # (log_outputs/ by default), so the preview ranks the new runs among them.
+    preview_root = logs_root.parent
     if cluster == "local":
-        run_locally(config, jobs, len(jobs), launcher_class)
+        with served(config, jobs):
+            run_locally(config, jobs, len(jobs), launcher_class)
+        # One shard of several finishing says nothing about the others.
+        if config.get("open_leaderboard", True) and local_shard(config)[1] == 1:
+            from open_apps.results_preview import launch
+
+            launch([preview_root])
         return []
     sweep_dir = Path(config.logs_dir) / "slurm"
-    return run_via_slurm(config, jobs, len(jobs), sweep_dir, launcher_class)
+    submitted = run_via_slurm(config, jobs, len(jobs), sweep_dir, launcher_class)
+    if config.get("open_leaderboard", True):
+        from open_apps.results_preview.cli import command
+
+        print(f"When the jobs finish, rank every model's runs with:\n  {command([preview_root])}")
+    return submitted

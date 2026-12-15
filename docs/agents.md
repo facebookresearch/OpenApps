@@ -4,44 +4,58 @@
 
 ### Prerequisites
 
-To use GPT-5-1 to complete tasks, set your OpenAI API key:
+The GPT-5.5 configs (`config/agent/GPT-5.5-*.yaml`) read their key from
+`GPT55_API_KEY`:
 
 ```bash
-export OPENAI_API_KEY=YOUR_KEY
+export GPT55_API_KEY=YOUR_KEY     # or put it in .env (see .env.example)
 ```
 
-Alternatively, edit the corresponding line in `config/agent/GPT-5-1.yaml`.
+To use another variable, point the config at it on the command line:
+`'agent.api_key=${oc.env:OPENAI_API_KEY}'`. The variables every shipped config needs
+(Bedrock credentials for `claude_4_sonnet`, `GEMINI_API_KEY`/`GEMINI_HOSTNAME` for
+`gemini-2.5-flash`, nothing for vLLM models) are listed in
+[Benchmarking models](benchmarking.md#prerequisites).
 
 ### Supported Clients
 
 We support multiple client types:
 
 - vLLM
-- OpenAI 
+- OpenAI
 - Azure
-- AWS
+- AWS (Bedrock)
+- Gemini (an OpenAI-compatible proxy)
 
-To use a different client, change the `client_type` argument in your configuration. Check out `/src/open_apps/agent/vLLM_agent.py` Line 49 and following for specifics about how these clients are called internally.
+To use a different client, change the `client_type` argument in your configuration. See
+`make_model` in `src/open_apps/agent/vLLM_agent.py` for how each client is called.
 
 ### Running Your Agent
 
 ```bash
-uv run launch_agent.py agent=GPT-4o
+uv run launch_agent.py agent=GPT-5.5-computer-use
 ```
-To run a local model with [vLLM](https://docs.vllm.ai/en/latest/), 
 
-1. Launch your local vLLM model: `vllm serve [MODEL_NAME]`. VLLM will tell you your hostname.
+To run a local model with [vLLM](https://docs.vllm.ai/en/latest/):
 
-2. Launch your agent
+1. Serve the model under the name its config asks for (`model_name`), with the key every
+   vLLM config sends (`$VLLM_API_KEY`, default `AMI_RULZ`):
+   `vllm serve ByteDance-Seed/UI-TARS-1.5-7B --host 0.0.0.0 --api-key AMI_RULZ`.
+   `scripts/serve_vllm.sbatch` does this as a SLURM job.
+
+2. Launch your agent against the node serving it:
 
 ```bash
-uv run launch_agent.py agent=AGENT_CONFIG agent.hostname=VLLM_HOSTNAME
+uv run launch_agent.py agent=UI-TARS-1.5-7B agent.hostname=VLLM_HOSTNAME
 ```
 
 The DeepSeek V4.1 Flash computer-use agent requires a vLLM server with the
 `deepseek_v41` tool-call parser and support for strict tool decoding. Its
 `computer_use` schema requires exactly two integers for click coordinates
 `[x, y]` and scroll deltas `[dx, dy]`.
+
+To benchmark agents on the leaderboard suite, including many models and self-hosted ones on
+H100/H200 GPUs, see [Benchmarking models](benchmarking.md).
 
 ## Configuring Your Policy
 
@@ -66,6 +80,11 @@ Here are some key flags you can configure in your agent's YAML file:
 - `use_thinking`: Enable chain-of-thought reasoning before actions
 - `use_concrete_example`: Include concrete examples in the prompt
 - `use_abstract_example`: Include abstract reasoning examples in the prompt
+- `reasoning_effort`: Sent as the request's `reasoning_effort` (`low`, `high`, ...). OpenAI and
+  Azure read it directly; vLLM passes it to the model's chat template, so the values that count
+  are the ones the template checks (GLM-5.3-Flash: `low` or `high`, anything else is max).
+  Unset, the request leaves it out. Native tool-call agents declare it, so
+  `agent.reasoning_effort=high` works; other agents need `+agent.reasoning_effort=high`.
 
 **Custom Prompts:**
 
@@ -169,6 +188,11 @@ The workflow consists of two jobs:
 1. A persistent **vLLM GPU job** that serves the model on `:8000`.
 2. An **eval CPU job** (`sbatch scripts/conduct_slurm.sh`) that auto-discovers the vLLM node and runs the worker pool against it.
 
+`conduct_slurm.sh` runs individual `launch_agent.py` episodes. To run the `align_v1`
+leaderboard suite instead, for one model in a single GPU job
+(`scripts/benchmark_one.sbatch`) or for many models (`scripts/benchmark_sweep.py`), see
+[Benchmarking models](benchmarking.md).
+
 ### One-time cluster setup
 
 The repo needs to live on shared storage (e.g. `/example/dir/$USER`
@@ -193,7 +217,7 @@ uv run playwright install-deps chromium   # system deps (may need sudo/module)
 
 # Secrets — do NOT commit this file
 cat > .env <<'EOF'
-OPENAI_API_KEY=sk-...
+GPT55_API_KEY=...
 WANDB_BASE_URL=...
 WANDB_API_KEY=...
 EOF
@@ -295,10 +319,10 @@ instead (below):
 
 ```bash
 # smoke test (1 run)
-AGENTS=gemma-4-e2b-it COUNT=1 sbatch scripts/conduct_slurm.sh
+AGENTS=gemma-4-2B-computer-use COUNT=1 sbatch scripts/conduct_slurm.sh
 
 # larger sweep
-AGENTS="gemma-4-e2b-it" COUNT=20 MAX_PARALLEL=4 sbatch scripts/conduct_slurm.sh
+AGENTS="gemma-4-2B-computer-use" COUNT=20 MAX_PARALLEL=4 sbatch scripts/conduct_slurm.sh
 ```
 
 **Discovery:** the wrapper lists your running jobs (`squeue --me`), expands their
@@ -310,7 +334,7 @@ model*, so it doesn't matter how the vLLM job was started (e.g. a `bash`-named
 **Override:** skip discovery by pinning the node:
 
 ```bash
-VLLM_HOST=example_host AGENTS=gemma-4-e2b-it COUNT=1 sbatch scripts/conduct_slurm.sh
+VLLM_HOST=example_host AGENTS=gemma-4-2B-computer-use COUNT=1 sbatch scripts/conduct_slurm.sh
 ```
 
 **Account/QOS/partition:** the `#SBATCH` lines in `scripts/conduct_slurm.sh` are
@@ -318,7 +342,7 @@ placeholders. Override them at submit time rather than editing the script — th
 command line takes precedence:
 
 ```bash
-AGENTS=gemma-4-e2b-it COUNT=1 \
+AGENTS=gemma-4-2B-computer-use COUNT=1 \
   sbatch --account=... --qos=... --partition=... scripts/conduct_slurm.sh
 ```
 
@@ -344,7 +368,7 @@ vLLM job's own allocation and talk to it over localhost:
 
 ```bash
 srun --overlap --jobid=<vllm-job> \
-  env AGENTS=gemma-4-e2b-it COUNT=1 VLLM_HOST=localhost \
+  env AGENTS=gemma-4-2B-computer-use COUNT=1 VLLM_HOST=localhost \
   ./scripts/conduct.sh agent.hostname=localhost use_wandb=True
 ```
 
@@ -384,9 +408,10 @@ srun --account=... --qos=... --partition=... --cpus-per-task=8 --mem=40G --time=
 ```
 
 - `agent.hostname=auto` lists your running jobs (`squeue --me`), expands their
-  nodelists and probes `http://<node>:<agent.port>/v1/models` (port 8000 by
-  default, with `agent.api_key` if the server needs one) for the agent's
-  `model_name`. Every job of one model goes to the node found for it.
+  nodelists and probes `http://<node>:<port>/v1/models` (with `agent.api_key`
+  if the server needs one) for the agent's `model_name`, on `agent.port` (8000
+  by default) and then on 8000-8009, so several servers can share a node, each
+  on its own port. Every job of one model goes to the node and port found for it.
 - With `use_wandb=True`, a sweep's runs share one W&B group (the `run-<id>`
   name) with the agent as `job_type`.
 
@@ -418,3 +443,5 @@ The SLURM sweep prints the submitted job ids; submitit's logs are in
 - Per-run logs: `log_outputs/<stamp>/run-*.log` — confirm an action is produced.
 - W&B: a run should appear in `open_apps_${USER}` (i.e. `open_apps_aaronsmulktis`)
   with the expected `group`/`job_type` and a logged `web_app_url`.
+- All of a sweep's runs ranked by model, without W&B:
+  `uv run -m open_apps.results_preview <logs_dir>` (see [Viewing Your Runs](results-preview.md)).

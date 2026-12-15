@@ -1362,7 +1362,81 @@ def _toast_render_args(path: str) -> dict:
     return {
         "form_factor": device.form_factor(app.config),
         "tokens_css": render_theme_css(theme, selector=f"#{STACK_ELEMENT_ID}"),
+        "language": _page_language(path),
     }
+
+
+def _page_language(path: str) -> str:
+    """The content language of the app ``path`` belongs to: its own pack's
+    ``content_language``, so an app whose pack was not switched stays English
+    even when the start page's was. The start page speaks the session's."""
+    key = _theme_app_for_path(path)
+    cfg = getattr(app.config, key, None)
+    return language_of(cfg) if cfg is not None else shell_language(app.config)
+
+
+def _page_tone(path: str) -> str:
+    """The theme tone a page renders in: the shell theme on the desktop shell
+    (where the mode toggle may be in charge), the app's theme anywhere else."""
+    key = _theme_app_for_path(path)
+    if key == "start_page" and app.config.start_page.get("layout") == "desktop":
+        return shell_tone()
+    return str(theme_asset(app.config, key, "tone", "light"))
+
+
+def render_document(path: str) -> ChromeParts | None:
+    """Attributes for every page's ``<html>``: ``lang`` and Pico's ``data-theme``.
+
+    ``lang`` is the page app's content language (``open_apps.i18n.html_lang``),
+    so the browser picks Simplified-Chinese glyph variants on a Mandarin page
+    and an agent reading the accessibility tree knows what language it is in.
+
+    ``data-theme`` pins Pico's palette to the theme's tone. Without it Pico 2
+    follows ``prefers-color-scheme`` -- the host's setting, not the run's --
+    so a light theme rendered half-dark in a browser that prefers dark, and a
+    dark theme kept Pico's white form fields everywhere the tokens did not
+    reach. Every page, whatever app or template engine drew it, which is why
+    this is spliced in here rather than set by each app.
+
+    Independent of ``apps/chrome``: turning the window chrome off must not
+    change the page's language or palette.
+    """
+    return ChromeParts(
+        head="".join(
+            f'<link rel="stylesheet" href="{url}">' for url in _theme_stylesheets(path)
+        ),
+        html_attrs={
+            "lang": html_lang(_page_language(path)),
+            "data-theme": pico_scheme(_page_tone(path)),
+        },
+    )
+
+
+def _theme_stylesheets(path: str) -> list[str]:
+    """Same-origin ``import_url``s of the themes on ``path``: the page's own
+    and the shell's (the dock is painted in it).
+
+    A theme's ``import_url`` reaches the page as an ``@import`` at the top of
+    its token block, and an ``@import`` anywhere but the top of a stylesheet
+    is silently dropped -- which is where an app that embeds the block in a
+    larger sheet puts it. Linking it from the head as well makes a bundled
+    webfont (``challenging_font``'s) load on every page whatever the app does.
+    External URLs are left to the token block: linking them here would add
+    egress to pages that never asked for it.
+    """
+    key = _theme_app_for_path(path)
+    page_theme = (
+        shell_theme()
+        if key == "start_page" and app.config.start_page.get("layout") == "desktop"
+        else resolve_theme(app.config, key)
+    )
+    urls: list[str] = []
+    for theme in (page_theme, shell_theme()):
+        url = str(theme.get("import_url") or "").strip()
+        safe = url.startswith("/") and not url.startswith("//")
+        if safe and not any(c in url for c in "\"'<> \n\r") and url not in urls:
+            urls.append(url)
+    return urls
 
 
 def render_toasts(path: str) -> ChromeParts | None:

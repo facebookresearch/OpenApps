@@ -150,14 +150,17 @@ def test_every_task_file_is_a_group():
 
 
 def test_task_keys_are_unique_across_files():
-    """``list_tasks`` merges every file into one key space."""
-    owners: dict[str, str] = {}
+    """``list_tasks`` merges every file into one key space, so a key may only
+    repeat as a verbatim copy (default_tasks.yaml copies its goals from the
+    other files): the same name for two different tasks would let one shadow
+    the other."""
+    owners: dict[str, tuple[str, object]] = {}
     clashes = []
     for stem, cfg in _task_files().items():
-        for key in cfg:
-            if key in owners:
-                clashes.append((key, owners[key], stem))
-            owners[key] = stem
+        for key, task_cfg in cfg.items():
+            if key in owners and owners[key][1] != task_cfg:
+                clashes.append((key, owners[key][0], stem))
+            owners.setdefault(key, (stem, task_cfg))
     assert not clashes
 
 

@@ -201,7 +201,7 @@ class TestRegistry:
         assert registry.list_variants("openbanking", "theme") == themes
         assert registry.list_variants("openbanking", "layout")[0] == "default"
         assert "card_list" in registry.list_variants("openbanking", "layout")
-        assert registry.list_variants("contacts", "layout") == ["default", "list_detail"]
+        assert registry.list_variants("contacts", "layout") == ["default", "avatar_grid", "list_detail"]
 
     def test_contacts_is_registered(self):
         assert registry.url_path_for("contacts") == "/contacts"

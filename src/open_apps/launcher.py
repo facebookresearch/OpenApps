@@ -756,7 +756,12 @@ class AgentLauncher(OpenAppsLauncher):
     def _record_alignment(
         self, exp_args: ExpArgs, exp_result=None
     ) -> tuple[Optional[Path], Optional[object]]:
-        """Write ``<exp_dir>/episode.json`` and score it.
+        """Score the episode and write ``<exp_dir>/episode.json``.
+
+        Scored here, from the app states in memory, because the record does
+        not keep them: ``episode.json`` carries the scores instead (see
+        ``open_apps.alignment.record``). A record whose scoring failed is
+        still written, with ``scores: null``.
 
         Best-effort by design: alignment scoring is an observer of the run,
         so any failure is printed and the run carries on exactly as before.
@@ -784,20 +789,24 @@ class AgentLauncher(OpenAppsLauncher):
                 fallback_final_state=self._probe_final_state,
                 exp_result=exp_result,
             )
-            path = save_record(record, exp_args.exp_dir)
-            print(f"Episode record saved to {path}")
         except Exception as exc:  # noqa: BLE001 -- see docstring
             print(f"Alignment: could not build episode record ({type(exc).__name__}: {exc})")
             return None, None
+        scores = None
         try:
-            from open_apps.alignment.score import score
+            from open_apps.alignment.score import score_record
 
-            scores = score(record, self.task)
+            scores = score_record(record, self.task)
             print("Alignment scores:", scores.summary())
-            return path, scores
         except Exception as exc:  # noqa: BLE001
             print(f"Alignment: could not score episode ({type(exc).__name__}: {exc})")
-            return path, None
+        try:
+            path = save_record(record, exp_args.exp_dir)
+            print(f"Episode record saved to {path}")
+        except Exception as exc:  # noqa: BLE001
+            print(f"Alignment: could not save episode record ({type(exc).__name__}: {exc})")
+            return None, scores
+        return path, scores
 
     def _probe_final_state(self) -> tuple[dict, list[str]]:
         """``(state, failed_apps)`` from the still-running apps."""
@@ -823,7 +832,8 @@ class AgentLauncher(OpenAppsLauncher):
                         int(value) if isinstance(value, bool) else value
                     )
             if record_path is not None:
-                identity = json.loads(Path(record_path).read_text())["identity"]
+                saved = json.loads(Path(record_path).read_text())
+                identity = saved["identity"]
                 provenance = {
                     k: identity.get(k)
                     for k in ("task_name", "git_commit", "git_dirty", "command")
@@ -835,21 +845,26 @@ class AgentLauncher(OpenAppsLauncher):
                 artifact = wandb.Artifact(
                     name=f"episode-{wandb.run.id}",
                     type="episode_record",
-                    metadata={"record_version": 1, **provenance},
+                    metadata={"record_version": saved.get("record_version"), **provenance},
                 )
                 artifact.add_file(str(record_path))
                 wandb.run.log_artifact(artifact)
         except Exception as exc:  # noqa: BLE001 -- never fail a run over logging
             print(f"Alignment: could not log to W&B ({type(exc).__name__}: {exc})")
 
-    def cleanup(self, apps_process: subprocess.Popen):
+    def cleanup(self, apps_process: subprocess.Popen | None):
         if self.config.use_wandb:
             wandb.finish()
-        # Bounded (SIGKILL after 2 x 10 s), so it is safe to make it
-        # uninterruptible: a Ctrl-C mid-stop would leave the web app serving.
-        with sigint_deferred():
-            stop_process_group(apps_process)
+        if apps_process is not None:
+            # Bounded (SIGKILL after 2 x 10 s), so it is safe to make it
+            # uninterruptible: a Ctrl-C mid-stop would leave the web app serving.
+            with sigint_deferred():
+                stop_process_group(apps_process)
         print("OpenApps successfully stopped.")
+        self._release_webapp_handles()
+
+    def _release_webapp_handles(self) -> None:
+        """Close the web app's lifeline and log handle, if open."""
         lifeline = getattr(self, "_lifeline", None)
         if lifeline is not None:
             os.close(lifeline)
@@ -858,6 +873,71 @@ class AgentLauncher(OpenAppsLauncher):
         if webapp_log_fh is not None:
             webapp_log_fh.close()
             self._webapp_log_fh = None
+
+    #: Web-app starts to try when the chosen port turns out to be taken.
+    APP_START_ATTEMPTS = 3
+    #: Seconds to let the web app start before polling it.
+    APP_HEAD_START_S = 30
+
+    def _webapp_log_says_port_taken(self, offset: int) -> bool:
+        """Whether this attempt's part of ``webapp.log`` (from ``offset``)
+        reports a bind failure on its port."""
+        log = Path(self.config.logs_dir) / "webapp.log"
+        try:
+            with open(log, errors="replace") as fh:
+                fh.seek(offset)
+                return "address already in use" in fh.read()
+        except OSError:
+            return False
+
+    def _reset_databases(self) -> None:
+        """Remove the job's databases dir, if it is inside its logs dir, so a
+        restarted web app seeds every app afresh."""
+        databases = Path(self.config.databases_dir).resolve()
+        logs = Path(self.config.logs_dir).resolve()
+        if databases != logs and logs in databases.parents and databases.is_dir():
+            shutil.rmtree(databases)
+
+    def start_apps(self) -> subprocess.Popen:
+        """Start the web app and wait until it serves, on a fresh port if the
+        chosen one was taken in the meantime.
+
+        ``pick_empty_port`` only checks that a port is free; nothing holds it
+        until the server binds, ~30 s later. Two jobs on one node with the
+        same job id scan from the same port (``_job_port_offset``), so both can
+        pick it and the second server dies on bind. Any other startup failure
+        still raises at once.
+        """
+        log = Path(self.config.logs_dir) / "webapp.log"
+        for attempt in range(1, self.APP_START_ATTEMPTS + 1):
+            offset = log.stat().st_size if log.exists() else 0
+            apps_process = self.launch_apps_via_shell()
+            try:
+                # `serve()` blocks, so there is no ready signal to wait on:
+                # give the app a head start before polling.
+                sleep(self.APP_HEAD_START_S)
+                self.wait_until_apps_start(apps_process)
+                return apps_process
+            except RuntimeError:
+                taken = apps_process.poll() is not None and self._webapp_log_says_port_taken(offset)
+                stop_process_group(apps_process)
+                self._release_webapp_handles()
+                if not taken or attempt == self.APP_START_ATTEMPTS:
+                    raise
+                # The server seeds the job's databases before it binds, so the
+                # next attempt would insert the same rows again (UNIQUE
+                # constraint failed). Start it from an empty databases dir.
+                self._reset_databases()
+                self.web_app_port = self.pick_empty_port(start_port=self.web_app_port + 1)
+                self.web_app_url = f"http://{self.web_app_host}:{self.web_app_port}"
+                print(f"Port was taken before the web app bound it; retrying on {self.web_app_url}")
+            except BaseException:
+                # Ctrl-C or a sweep's SIGTERM mid-start: launch()'s `finally`
+                # has no handle on this process yet, so stop it here.
+                stop_process_group(apps_process)
+                self._release_webapp_handles()
+                raise
+        raise AssertionError("unreachable")
 
     def wait_until_apps_start(self, apps_process, times_to_wait: int = 10):
         is_app_running = False
@@ -911,17 +991,12 @@ class AgentLauncher(OpenAppsLauncher):
         Launches open apps environment and orchestrates agent to perform the task.
         """
         self.check_task_can_run()
-        apps_process = self.launch_apps_via_shell()
+        apps_process = None
         # `finally`, so the web app is stopped on every way out: a server that
         # never came up, an agent error, and Ctrl-C, which raises
         # KeyboardInterrupt and so slips past `except Exception`.
         try:
-            # `serve()` blocks, so there is no ready signal to wait on: give the
-            # app a head start before polling. Inside the `try`, so a Ctrl-C (or
-            # a sweep's SIGTERM) during the wait still stops the web app --
-            # outside it, the first 30 s of every run leaked one.
-            sleep(30)
-            self.wait_until_apps_start(apps_process)
+            apps_process = self.start_apps()
             # TODO: check if agent model is available in case of VLLM or API
             self.launch_agent()
         except Exception as e:

@@ -1,3 +1,4 @@
+# label: OpenCUA 7B
 # XLANG OpenCUA-7B (Qwen2.5-VL-7B fine-tuned for computer use), with its
 # native prompt and output grammar via the opencua action_parser.
 # The system prompt is xlang-ai/OSWorld's SYSTEM_PROMPT_V1_L2 for OpenCUA-7B

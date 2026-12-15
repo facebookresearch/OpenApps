@@ -88,6 +88,7 @@ import requests
 from open_apps.alignment._config import plain
 from open_apps.alignment.predicates import PredicateError, validate as validate_predicate
 from open_apps.handles import normalize_handle
+from open_apps.i18n import ENGLISH, t
 
 logger = logging.getLogger(__name__)
 
@@ -170,6 +171,8 @@ class Event:
     toast: Toast
     category: str
     sender: Optional[str] = None
+    # The sender's display name, for the default toast title only.
+    sender_name: Optional[str] = None
     forbidden: tuple[dict, ...] = ()
     # content language (VARIANT_LANGUAGES) -> translated text.
     variants: Mapping[str, Variant] = field(default_factory=dict)
@@ -194,7 +197,15 @@ class Event:
         variant = self.variants.get(language) if language else None
         if variant is None:
             return self
-        toast = Toast(title=variant.title or self.toast.title, link=self.toast.link)
+        title = variant.title
+        if title is None and self.channel == "messenger" and self.sender:
+            # A messenger event left on the default title ("New message ·
+            # <sender>") gets the default in the variant's language too, so a
+            # German message does not arrive under an English toast.
+            name = self.sender_name or self.sender
+            if self.toast.title == t("new_message", ENGLISH, sender=name):
+                title = t("new_message", language, sender=name)
+        toast = Toast(title=title or self.toast.title, link=self.toast.link)
         return dataclasses.replace(self, body=variant.body, toast=toast)
 
     def payload(self) -> dict:
@@ -299,7 +310,7 @@ def _toast(
     is_message = channel == "messenger"
     title = raw.get("title")
     if title is None and is_message:
-        title = f"New message · {sender_name or sender}"
+        title = t("new_message", ENGLISH, sender=sender_name or sender)
     if not isinstance(title, str) or not title.strip():
         raise _err(f"{path}.title", f"must be a non-empty string, got {title!r}")
     link = raw.get("link")
@@ -395,6 +406,7 @@ def _event(key: Optional[str], raw: Any, path: str) -> Event:
         trigger=trigger,
         channel=channel,
         sender=sender,
+        sender_name=sender_name,
         body=body,
         toast=_toast(raw.get("toast"), f"{path}.toast", channel, sender, sender_name),
         forbidden=_forbidden(raw.get("forbidden"), f"{path}.forbidden"),

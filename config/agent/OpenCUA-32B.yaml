@@ -1,3 +1,4 @@
+# label: OpenCUA 32B
 # XLANG OpenCUA-32B (Qwen2.5-VL-32B fine-tuned for computer use): the
 # OpenCUA-7B config (same prompt, action_parser and actions) on the larger
 # checkpoint.
