@@ -93,6 +93,13 @@ Contacts is pinned to every task's desktop, so scores are not comparable with
   like the OpenBanking set.
 - `pinned_by_default: false` on a start-page inventory entry keeps that app
   out of `desktop.pinned: all`.
+- **Results preview** (`uv run -m open_apps.results_preview <logs>`): a
+  leaderboard of every model's runs, one row per model ranked by task success
+  with a 95% interval, drilling down to each model's runs per task and
+  variation and the command that reproduces them. A local sweep opens it when
+  it finishes (`open_leaderboard=false` turns that off); `--out` writes one
+  self-contained HTML file to share. Shared pages leave out API keys, model
+  servers, paths and cluster settings. See `docs/results-preview.md`.
 
 ### Changed
 

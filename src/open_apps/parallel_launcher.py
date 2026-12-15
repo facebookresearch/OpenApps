@@ -7,6 +7,8 @@ import multiprocessing
 import multiprocessing.connection
 import os
 from pathlib import Path
+import re
+import shlex
 import signal
 import socket
 import subprocess
@@ -79,6 +81,20 @@ def normalize_cli_args(arguments: Sequence[str]) -> list[str]:
         len(normalized),
     )
     return [*normalized[:insertion_point], *selectors, *normalized[insertion_point:]]
+
+
+#: Keys whose value a recorded sweep command hides: it is saved in every job's
+#: config.yaml and shown on the results page.
+_SECRET_KEY = re.compile(r"api_?key|access_key|secret|password|session_token", re.IGNORECASE)
+
+
+def sweep_command(arguments: Sequence[str], script: str = "launch_parallel_agents.py") -> str:
+    """The sweep's command line as typed, secret values hidden."""
+    shown = []
+    for argument in arguments:
+        key, separator, _ = argument.partition("=")
+        shown.append(f"{key}=REDACTED" if separator and _SECRET_KEY.search(key) else argument)
+    return shlex.join(["uv", "run", script, *shown])
 
 
 def create_job_configs(
@@ -532,9 +548,16 @@ def run_via_slurm(
 
 
 def launch_parallel(
-    config: DictConfig, launcher_class: type[AgentLauncher] = AgentLauncher
+    config: DictConfig,
+    launcher_class: type[AgentLauncher] = AgentLauncher,
+    arguments: Optional[Sequence[str]] = None,
 ) -> list[submitit.Job]:
-    """Run a sweep using an importable launcher class, including downstream ones."""
+    """Run a sweep using an importable launcher class, including downstream ones.
+
+    ``arguments`` are the command-line arguments as typed, before
+    :func:`normalize_cli_args` (default: ``sys.argv[1:]``). Every job records
+    them as ``sweep_command``, which the results page shows under its table.
+    """
     cluster = config.get("cluster")
     if cluster not in ("local", "slurm"):
         raise ValueError(f"cluster={cluster} is not supported for parallel agents")
@@ -555,6 +578,17 @@ def launch_parallel(
     Path(config.logs_dir).chmod(0o755)
     print(f"Run directory: {config.logs_dir}")
     jobs = create_job_configs(config)
+    # The script as typed, when the sweep came from one; under `python -m`
+    # (pytest in CI, for one) argv[0] is a package's __main__.py, not a
+    # command anyone could rerun.
+    script = Path(sys.argv[0]).name
+    command = sweep_command(
+        sys.argv[1:] if arguments is None else arguments,
+        script if script.endswith(".py") and script != "__main__.py" else "launch_parallel_agents.py",
+    )
+    for job_config in jobs:
+        with open_dict(job_config):
+            job_config.sweep_command = command
     for (model, port), host in resolve_auto_hostnames(jobs).items():
         print(f"agent.hostname=auto: {model} is served on {host}:{port}")
     if config.get("use_wandb"):
@@ -569,8 +603,20 @@ def launch_parallel(
             f"job {job_config.job_id}: {task_label} {agent_label} "
             f"{list(job_config.app_overrides)}"
         )
+    # The configured root's parent holds this sweep beside earlier ones
+    # (log_outputs/ by default), so the preview ranks the new runs among them.
+    preview_root = logs_root.parent
     if cluster == "local":
         run_locally(config, jobs, len(jobs), launcher_class)
+        if config.get("open_leaderboard", True):
+            from open_apps.results_preview import launch
+
+            launch([preview_root])
         return []
     sweep_dir = Path(config.logs_dir) / "slurm"
-    return run_via_slurm(config, jobs, len(jobs), sweep_dir, launcher_class)
+    submitted = run_via_slurm(config, jobs, len(jobs), sweep_dir, launcher_class)
+    if config.get("open_leaderboard", True):
+        from open_apps.results_preview.cli import command
+
+        print(f"When the jobs finish, rank every model's runs with:\n  {command([preview_root])}")
+    return submitted

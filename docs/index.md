@@ -869,6 +869,20 @@ uv run launch_parallel_agents.py mode=slurm_cluster \
 Or run a local sweep inside one CPU allocation, `max_parallel` at a time:
 `srun ... uv run launch_parallel_agents.py mode=local max_parallel=8 ...`.
 
+### Comparing a sweep's models: the results preview
+
+When a local sweep finishes it opens a leaderboard of every model's runs, one
+row per model ranked by task success, with each model's runs per task and
+variation and the command that reproduces them. A SLURM sweep prints the
+command to open it once its jobs finish, and you can point it at any logs:
+
+```
+uv run -m open_apps.results_preview log_outputs
+```
+
+No W&B account needed. See [Viewing Your Runs](results-preview.md) for what it
+reads, how re-runs count, and sharing a page.
+
 ### Tracking a sweep in W&B
 
 With `use_wandb=True`, every run in a sweep joins one W&B group, named after
