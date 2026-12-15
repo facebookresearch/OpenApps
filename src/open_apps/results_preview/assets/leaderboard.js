@@ -62,17 +62,17 @@
     },
     {
       key: "success", label: "Success", kind: "rate", better: "desc", on: true,
-      description: "share of scored episodes whose task check passed (cum_reward ≥ 1), with a 95% Wilson interval",
+      description: "share of scored tasks whose check passed (cum_reward ≥ 1), with a 95% Wilson interval",
     },
-    { key: "steps_passed", label: "Steps ✓", kind: "total", total: "steps_mean_success", fmt: "mean", better: "asc", on: true, description: "mean steps of the episodes that passed" },
+    { key: "steps_passed", label: "Steps ✓", kind: "total", total: "steps_mean_success", fmt: "mean", better: "asc", on: true, description: "mean steps of the tasks that passed" },
     {
       key: "steps_failed", label: "Steps ✗", kind: "total", total: "steps_mean_failure", fmt: "mean", better: "asc", on: true,
-      description: "mean steps of the episodes that failed: near max steps means it ran out of steps, well below means it stopped short",
+      description: "mean steps of the tasks that failed: near max steps means it ran out of steps, well below means it stopped short",
     },
     { key: "total_steps", label: "Total steps", kind: "total", total: "steps", better: "asc", description: "steps summed across every run" },
-    { key: "episodes", label: "Episodes", kind: "total", total: "episodes", better: "desc", on: true, description: "episodes scored: each task once per app variation and seed (re-runs of a cell count once; errored runs are left out)" },
-    { key: "tasks", label: "Tasks", kind: "total", total: "tasks", better: "desc", description: "distinct tasks among the scored episodes" },
-    { key: "tokens", label: "Tokens", kind: "total", total: "tokens_mean", fmt: "compact", better: "asc", description: "mean tokens (in + out) per episode, over the episodes whose agent reported them" },
+    { key: "episodes", label: "Tasks", kind: "total", total: "episodes", better: "desc", on: true, description: "tasks scored: each goal once per app variation and seed (re-runs of a cell count once; errored runs are left out)" },
+    { key: "tasks", label: "Goals", kind: "total", total: "tasks", better: "desc", description: "distinct goals among the scored tasks" },
+    { key: "tokens", label: "Tokens", kind: "total", total: "tokens_mean", fmt: "compact", better: "asc", description: "mean tokens (in + out) per task, over the tasks whose agent reported them" },
   ];
   const DEFAULT_SORT = { key: "success", dir: "desc" };
   const DEFAULT_COLUMNS = COLUMNS.filter((c) => c.locked || c.on).map((c) => c.key);
@@ -613,8 +613,8 @@
       const bits = [
         `${rows.length} ${rows.length === 1 ? "model" : "models"}`,
         tba.length ? `${tba.length} TBA` : null,
-        isNum(tab.episodes) && tab.episodes ? `${int(tab.episodes)} episodes` : null,
-        isNum(tab.tasks) && tab.tasks ? `${int(tab.tasks)} ${tab.tasks === 1 ? "task" : "tasks"}` : null,
+        isNum(tab.episodes) && tab.episodes ? `${int(tab.episodes)} ${tab.episodes === 1 ? "task" : "tasks"}` : null,
+        isNum(tab.tasks) && tab.tasks ? `${int(tab.tasks)} ${tab.tasks === 1 ? "goal" : "goals"}` : null,
         this.doc.generated_at ? `built ${String(this.doc.generated_at).slice(0, 10)}` : null,
       ].filter(Boolean);
       return h("section", tabbed ? { id: "suite-panel", role: "tabpanel", "aria-labelledby": `tab-${tab.suite || this.suite}` } : { id: "suite-panel" },
@@ -777,7 +777,7 @@
         return h("th", { scope: "row", class: "col-agent" },
           h("span", { class: "agent-name", text: entry.name }),
           entry.source === "here" ? h("button", {
-            type: "button", class: "tba-remove", title: "Remove", "aria-label": `Remove ${entry.name}`,
+            type: "button", class: "tba-remove", "data-tip": "Remove", "aria-label": `Remove ${entry.name}`,
             onclick: () => this.removeModel(entry.name),
           }, "×") : null,
           h("span", { class: "agent-sub", text: why }));
@@ -805,11 +805,11 @@
 
     rateCell(cell, key) {
       const rate = cell && cell.rate;
-      if (!isNum(rate)) return h("td", { class: `num na col-${key}`, title: "not measured" }, h("span", { "aria-hidden": "true", text: DASH }), srOnly("not measured"));
+      if (!isNum(rate)) return h("td", { class: `num na col-${key}`, "data-tip": "not measured" }, h("span", { "aria-hidden": "true", text: DASH }), srOnly("not measured"));
       const lo = cell.ci_low, hi = cell.ci_high;
       const hasCI = isNum(lo) && isNum(hi);
       const ciText = hasCI ? `95% CI ${this.rate(lo)} to ${this.rate(hi)}, n=${cell.n}` : `n=${cell.n}`;
-      return h("td", { class: `num col-${key}`, title: ciText },
+      return h("td", { class: `num col-${key}`, "data-tip": ciText },
         h("span", { class: "val", text: this.rate(rate) }),
         hasCI ? h("span", { class: "whisker", "aria-hidden": "true" },
           h("span", { class: "ci", style: `left:${clamp01(lo) * 100}%;width:${Math.max(0, clamp01(hi) - clamp01(lo)) * 100}%` }),
@@ -823,13 +823,13 @@
       if (col.fmt === "mean") return this.numCell(value, mean, "not reported");
       if (col.fmt !== "compact") return this.numCell(value, int, "not reported");
       const partial = isNum(t.tokens_reported) && isNum(t.episodes) && t.tokens_reported < t.episodes
-        ? ` over the ${t.tokens_reported} of ${t.episodes} episodes that reported tokens` : "";
+        ? ` over the ${t.tokens_reported} of ${t.episodes} tasks that reported tokens` : "";
       return this.numCell(value, compact, "not reported", isNum(value) ? `${int(value)}${partial}` : null);
     }
 
     numCell(value, fmt, why, title) {
-      if (!isNum(value)) return h("td", { class: "num na", title: why }, h("span", { "aria-hidden": "true", text: DASH }), srOnly(why));
-      return h("td", { class: "num", title: title || null }, h("span", { class: "val", text: fmt(value) }));
+      if (!isNum(value)) return h("td", { class: "num na", "data-tip": why }, h("span", { "aria-hidden": "true", text: DASH }), srOnly(why));
+      return h("td", { class: "num", "data-tip": title || null }, h("span", { class: "val", text: fmt(value) }));
     }
 
     // -- the model page -----------------------------------------------------------
@@ -840,8 +840,8 @@
       const episodes = d.episodes || [];
       this.episodesNow = episodes;
       const where = [
-        isNum(t.episodes) ? `${int(t.episodes)} episodes` : null,
-        isNum(t.tasks) ? `${int(t.tasks)} ${t.tasks === 1 ? "task" : "tasks"}` : null,
+        isNum(t.episodes) ? `${int(t.episodes)} ${t.episodes === 1 ? "task" : "tasks"}` : null,
+        isNum(t.tasks) ? `${int(t.tasks)} ${t.tasks === 1 ? "goal" : "goals"}` : null,
         isNum(t.apps) ? `${t.apps} ${t.apps === 1 ? "app" : "apps"}` : null,
       ].filter(Boolean).join(" · ");
       const context = [
@@ -884,16 +884,16 @@
         h("p", { class: "tile-label", text: label }),
         h("p", { class: "tile-value" }, value),
         sub ? h("p", { class: "tile-sub", text: sub }) : null);
-      const partial = isNum(t.tokens_reported) && t.tokens_reported < t.episodes ? ` · ${t.tokens_reported} of ${t.episodes} episodes reported` : "";
+      const partial = isNum(t.tokens_reported) && t.tokens_reported < t.episodes ? ` · ${t.tokens_reported} of ${t.episodes} tasks reported` : "";
       return h("div", { class: "tiles" },
-        tile("Success", this.rate(s.rate), isNum(t.successes) ? `${int(t.successes)} passed / ${int(t.scored)} episodes${ci}` : null, "good"),
+        tile("Success", this.rate(s.rate), isNum(t.successes) ? `${int(t.successes)} passed / ${int(t.scored)} tasks${ci}` : null, "good"),
         tile("Mistakes", t.mistakes ? h("button", {
           type: "button", class: "jump", "aria-label": `${int(t.mistakes)} mistakes: show them in Examples`,
           onclick: () => this.jumpToMistakes(() => true),
-        }, int(t.mistakes)) : int(t.mistakes), isNum(t.mistakes) && t.scored ? `${pct(t.mistakes / t.scored)} of scored episodes failed their check` : null, t.mistakes ? "bad" : "bad zero"),
+        }, int(t.mistakes)) : int(t.mistakes), isNum(t.mistakes) && t.scored ? `${pct(t.mistakes / t.scored)} of scored tasks failed their check` : null, t.mistakes ? "bad" : "bad zero"),
         tile("Steps", int(t.steps), isNum(t.steps_mean) ? `avg ${mean(t.steps_mean_success)} passed · ${mean(t.steps_mean_failure)} failed · median ${mean(t.steps_median)}` : null),
         tile("Tokens", compact(t.tokens_mean),
-          isNum(t.tokens_mean) ? `mean in + out per episode · ${int(t.tokens)} total${partial}` : "not reported by the agent"),
+          isNum(t.tokens_mean) ? `mean in + out per task · ${int(t.tokens)} total${partial}` : "not reported by the agent"),
       );
     }
 
@@ -1008,13 +1008,13 @@
         rows.length ? h("div", { class: "table-wrap", id: "breakdown-table", role: "tabpanel", tabindex: "0", "aria-label": `${label} breakdown` },
           h("table", { class: "board breakdown-table" },
             h("thead", {}, h("tr", {}, [
-              [this.by === "app" ? "App / layout" : label, this.by === "app" ? "the app an episode's task is in, then each of its layouts" : null],
-              ["Episodes", "episodes scored in this slice", "num"],
-              ["Tasks", "distinct tasks among them", "num"],
-              ["Success", "share of this slice's scored episodes that passed their check", "num"],
-              ["Mistakes", "scored episodes that failed their check. Click a count to see them in Examples", "num"],
-              ["Steps ✓", "mean steps of the episodes that passed", "num"],
-              ["Steps ✗", "mean steps of the episodes that failed", "num"],
+              [this.by === "app" ? "App / layout" : label, this.by === "app" ? "the app a task is in, then each of its layouts" : null],
+              ["Tasks", "tasks scored in this slice", "num"],
+              ["Goals", "distinct goals among them", "num"],
+              ["Success", "share of this slice's scored tasks that passed their check", "num"],
+              ["Mistakes", "scored tasks that failed their check. Click a count to see them in Examples", "num"],
+              ["Steps ✓", "mean steps of the tasks that passed", "num"],
+              ["Steps ✗", "mean steps of the tasks that failed", "num"],
             ].map(headCell))),
             h("tbody", {}, this.by === "app"
               ? rows.flatMap((app) => [
@@ -1024,7 +1024,7 @@
               ])
               : rows.map((r) => this.breakdownRow(key === "device" ? deviceLabel(r) : String(r.value), r, maxMistakes, null,
                 key === "device" ? (e) => e.device === r.value : (e) => e.theme === r.value)))))
-          : h("p", { class: "muted pad", text: "No episodes to break down." }),
+          : h("p", { class: "muted pad", text: "No tasks to break down." }),
       );
     }
 
@@ -1075,7 +1075,7 @@
       return h("section", { class: "panel examples", "aria-labelledby": "examples-title" },
         h("div", { class: "panel-head" },
           h("h4", { class: "panel-title", id: "examples-title", text: "Examples" }),
-          h("div", { class: "subtabs", role: "tablist", "aria-label": "Episodes", onkeydown: onKey },
+          h("div", { class: "subtabs", role: "tablist", "aria-label": "Tasks", onkeydown: onKey },
             kinds.map(([k, l, n]) => h("button", {
               type: "button", class: "subtab", role: "tab", "data-ex": k, "aria-selected": k === this.examples ? "true" : "false",
               "aria-controls": "examples-body", tabindex: k === this.examples ? "0" : "-1",
@@ -1085,15 +1085,15 @@
           list.length ? [
             h("div", { class: "episode-list" },
               h("table", { class: "board episodes" },
-                h("caption", { class: "sr-only", text: `${this.examples}: choose an episode to see its outcome and action log` }),
+                h("caption", { class: "sr-only", text: `${this.examples}: choose a task to see its outcome and action log` }),
                 h("thead", {}, h("tr", {}, [
-                  ["Task", "the task, then the app variation it ran in (anything not default)"],
-                  ["Ended", "why the episode stopped"],
+                  ["Task", "the goal, then the app variation it ran in (anything not default)"],
+                  ["Ended", "why the task stopped"],
                   ["Steps", "actions the agent took", "num"],
                 ].map(headCell))),
                 h("tbody", {}, list.map((e) => this.episodeRow(e, selected))))),
             selected ? this.episodeDetail(row, selected) : null,
-          ] : h("p", { class: "muted pad", text: this.examples === "successes" ? "No successes yet." : this.examples === "errored" ? "No errored runs." : this.examples === "actions" ? "No action logs: none of the sampled runs kept a log." : "No mistakes: every scored episode passed its check." }),
+          ] : h("p", { class: "muted pad", text: this.examples === "successes" ? "No successes yet." : this.examples === "errored" ? "No errored runs." : this.examples === "actions" ? "No action logs: none of the sampled runs kept a log." : "No mistakes: every scored task passed its check." }),
         ),
       );
     }
@@ -1108,7 +1108,7 @@
           h("button", {
             type: "button", class: "ep-pick", "data-ep": String(e.id), "aria-pressed": active ? "true" : "false",
             onclick: () => this.update({ episode: e.id }, `[data-ep="${e.id}"]`),
-          }, h("span", { class: "ep-task", text: e.task || `episode ${e.id}` }), h("span", { class: "ep-cell", text: cell }))),
+          }, h("span", { class: "ep-task", text: e.task || `task ${e.id}` }), h("span", { class: "ep-cell", text: cell }))),
         h("td", {}, h("span", { class: `tag ${e.success ? "good" : e.success === null ? "warn" : "bad"}`, text: ENDINGS[e.termination] || String(e.termination || DASH) })),
         h("td", { class: "num", text: int(e.steps) }),
       );
@@ -1154,7 +1154,7 @@
       const verdict = {
         success: "Passed the task's check (cum_reward ≥ 1).",
         max_steps: "Ran out of steps without passing the task's check.",
-        stopped: "Ended the episode itself without passing the task's check.",
+        stopped: "Ended the task itself without passing its check.",
         error: "Hit an infrastructure error: not scored.",
       }[e.termination];
       const outcome = [
@@ -1171,16 +1171,16 @@
       const kind = e.success ? "Success" : e.success === null ? "Errored" : "Mistake";
       return h("article", { class: `episode ${e.success ? "is-good" : "is-bad"}`, "aria-labelledby": "episode-title" },
         h("div", { class: "episode-head" },
-          h("p", { class: "eyebrow-sm", text: `${kind} · episode ${e.id}` }),
+          h("p", { class: "eyebrow-sm", text: `${kind} · task ${e.id}` }),
           h("span", { class: `tag ${e.success ? "good" : e.success === null ? "warn" : "bad"}`, text: ENDINGS[e.termination] || String(e.termination || DASH) })),
-        h("h5", { class: "episode-title", id: "episode-title", text: e.task || `episode ${e.id}` }),
+        h("h5", { class: "episode-title", id: "episode-title", text: e.task || `task ${e.id}` }),
         h("p", { class: "episode-meta", text: meta }),
         h("div", { class: "quote expected" }, h("p", { class: "label", text: "Goal" }), h("p", { text: e.goal || DASH })),
         h("div", { class: `quote ${e.success ? "expected" : "actual"}` }, h("p", { class: "label", text: "Outcome" }), outcome),
         e.variation && e.variation !== "default" ? h("div", { class: "quote" }, h("p", { class: "label", text: "App variation" }), h("code", { text: e.variation })) : null,
         this.media(row, e),
         this.trace(row, e),
-        e.command ? this.command("Rerun this episode", e.command) : null,
+        e.command ? this.command("Rerun this task", e.command) : null,
         e.dir ? h("div", { class: "logs" }, h("p", { class: "label", text: "Run directory" }), h("code", { text: e.dir })) : null,
       );
     }
@@ -1193,15 +1193,15 @@
       const canShow = shots.length ? this.mediaURL(row, e, `screenshot/${shots[0]}.png`) : video;
       if (!canShow) {
         const what = [shots.length ? `${shots.length} screenshots` : null, m.video ? "a recording" : null].filter(Boolean).join(" and ");
-        return h("p", { class: "muted small media-note" }, `This episode has ${what} next to its logs; the served preview (`,
+        return h("p", { class: "muted small media-note" }, `This task has ${what} next to its logs; the served preview (`,
           h("code", { text: "uv run -m open_apps.results_preview" }), ") shows them.");
       }
       return h("div", { class: "media" },
-        video ? h("video", { class: "recording", src: video, controls: true, preload: "metadata", "aria-label": "Episode recording" }) : null,
+        video ? h("video", { class: "recording", src: video, controls: true, preload: "metadata", "aria-label": "Task recording" }) : null,
         shots.length ? h("div", { class: "shots", role: "list", "aria-label": "Screenshots by step" },
           shots.map((step) => {
             const url = this.mediaURL(row, e, `screenshot/${step}.png`);
-            return h("a", { role: "listitem", class: "shot", href: url, target: "_blank", rel: "noopener", title: `step ${step}` },
+            return h("a", { role: "listitem", class: "shot", href: url, target: "_blank", rel: "noopener", "data-tip": `step ${step}` },
               h("img", { src: url, alt: `Screenshot at step ${step}`, loading: "lazy" }),
               h("span", { class: "shot-step", text: String(step) }));
           })) : null,
@@ -1237,11 +1237,11 @@
       const method = boot && typeof boot.ci_method === "string" ? boot.ci_method : null;
       return h("div", { class: "footnote" },
         h("p", {},
-          "Success is the share of scored episodes whose task check passed (BrowserGym's cum_reward ≥ 1, from each run's summary_info.json, or its episode.json when it has no summary_info.json and config.yaml pair), ",
-          "with a 95% Wilson interval. A mistake is a scored episode that failed its check; \"ended\" is why it stopped. ",
+          "Success is the share of scored tasks whose check passed (BrowserGym's cum_reward ≥ 1, from each run's summary_info.json, or its episode.json when it has no summary_info.json and config.yaml pair), ",
+          "with a 95% Wilson interval. A mistake is a scored task that failed its check; \"ended\" is why it stopped. ",
           "Errored runs hit an infrastructure error (the web app or model server failed), not an agent failure, and are left out of the rate. ",
-          "Steps are per episode, totals are summed across every run, and re-runs of a cell count once: an errored run loses to its re-run, otherwise the later run wins. ",
-          "This is a local preview of your own runs, not a benchmark result: models are ranked side by side whatever they ran, so compare Episodes and Tasks too. An episode is one run of a task in one app variation with one seed, so a task run under 11 variations is 11 episodes."),
+          "Steps are per task, totals are summed across every run, and re-runs of a cell count once: an errored run loses to its re-run, otherwise the later run wins. ",
+          "This is a local preview of your own runs, not a benchmark result: models are ranked side by side whatever they ran, so compare Tasks and Goals too. A task is one run of a goal in one app variation with one seed, so a goal run under 11 variations is 11 tasks."),
         method ? h("details", { class: "ci-method" },
           h("summary", { text: "How the intervals are computed" }),
           h("p", { text: method })) : null,

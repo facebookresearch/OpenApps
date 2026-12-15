@@ -1377,15 +1377,19 @@ table.kv {
   text-underline-offset: 3px;
 }
 
-/* One tooltip for the whole page, placed by the script beside its element. */
+/* One tooltip for the whole page, placed by the script beside its element.
+   It sits beside .olb in the shadow root, not inside it, so it sets the
+   page's font itself rather than inheriting the browser default. */
 .tipbox {
   position: fixed;
   z-index: 1000;
   max-width: 300px;
-  padding: 7px 10px;
-  border-radius: 8px;
-  background: var(--sel-bg);
-  color: var(--sel-ink);
+  padding: 8px 11px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  color: var(--ink);
+  font-family: var(--sans);
   font-size: 12.5px;
   line-height: 1.45;
   white-space: normal;

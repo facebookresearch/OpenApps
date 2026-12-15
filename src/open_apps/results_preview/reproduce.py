@@ -517,5 +517,5 @@ def configuration(runs: Sequence["Run"]) -> list[tuple[str, list[tuple[str, str]
         + line("task seed", lambda s: s.task_seed)
     )
     code = line("commit", lambda s: s.commit)
-    sections = [("Agent", agent), ("Episodes", episodes), ("Sweep", sweep), ("Code", code)]
+    sections = [("Agent", agent), ("Tasks", episodes), ("Sweep", sweep), ("Code", code)]
     return [(title, items) for title, items in sections if items]

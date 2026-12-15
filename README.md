@@ -191,7 +191,7 @@ reserve ports. Hydra's own parent-level logs can still append in the logs root.
 ### Compare your runs: an ad-hoc leaderboard
 
 Point the results preview at your logs and it ranks one row per model by task success, with a
-95% interval, episodes, tasks, errored runs, steps and tokens. Click a model for its runs per
+95% interval, tasks, goals, errored runs, steps and tokens. Click a model for its runs per
 task and variation, and the command that reproduces them:
 
 ```bash

@@ -17,14 +17,14 @@ what is left (then building the page, or rendering the PDF for `--out *.pdf`). I
 terminal, so piped or logged output stays clean.
 
 The table ranks the models by success rate, with its 95% (Wilson) interval as a whisker, and
-shows the mean steps of passed (*Steps ✓*) and failed (*Steps ✗*) episodes, total steps, the
-episodes scored, the distinct tasks behind them and the mean tokens per episode. An *episode* is
-one run of a task in one app variation with one seed, so a sweep of 37 tasks over several
-variations scores 131 episodes of 37 tasks. Steps are split by outcome because a pooled mean
-moves with the success rate: passed episodes stop early, failed ones often run to `max_steps`.
+shows the mean steps of passed (*Steps ✓*) and failed (*Steps ✗*) tasks, total steps, the
+tasks scored, the distinct goals behind them and the mean tokens per task. A *task* here is
+one run of a goal in one app variation with one seed, so a sweep of 37 goals over several
+variations scores 131 tasks of 37 goals. Steps are split by outcome because a pooled mean
+moves with the success rate: passed tasks stop early, failed ones often run to `max_steps`.
 Column headers sort, and each says what it measures in a tooltip (on hover, keyboard focus, or
 a tap on its *i*); *Success* switches between a percentage and 0–1. *Columns* picks the columns:
-Rank, Model, Success, Steps ✓, Steps ✗ and Episodes show by default, while Total steps, Tasks
+Rank, Model, Success, Steps ✓, Steps ✗ and Tasks show by default, while Total steps, Goals
 (the same for every model in a full sweep) and Tokens (missing for agents that do not report
 them) start hidden. The choice is kept in the URL, so a shared link shows the same columns. Under the table, *Sweep command*
 gives the `launch_parallel_agents.py` line each sweep was launched with, as typed (a key that
@@ -49,8 +49,8 @@ name or its agent config, ignoring case. They come from three places:
 
 Click a model for its page:
 
-- **Totals**: success, mistakes (scored episodes that failed their check), steps (total, mean on
-  passed and failed episodes, median) and the mean tokens (in + out) per episode.
+- **Totals**: success, mistakes (scored tasks that failed their check), steps (total, mean on
+  passed and failed tasks, median) and the mean tokens (in + out) per task.
 - **Launch config**: the readable Configuration of its runs, then the Reproduce command(s), then
   the log directories the runs were read from.
 - **Breakdown** by app and layout, theme, or device and viewport. A slice's *Mistakes* count
@@ -90,7 +90,7 @@ that, as for a saved file, it selects the text instead).
 
 - *Agent*: the model, client (vLLM or an API), observation (screenshot, AXTree, HTML,
   set-of-marks), history, temperature, `max_tokens` and the coordinate grid or action parser.
-- *Episodes*: max steps, what ends an episode and the device and viewport. The default is
+- *Tasks*: max steps, what ends a task and the device and viewport. The default is
   "task success or `report_infeasible`" unless the config sets `task_termination`.
 - *Sweep*: tasks × variations and the seeds.
 - *Code*: the git commit, when the config records one.
@@ -161,7 +161,7 @@ one that did not error; otherwise the later run wins. So you can point it at a s
 with its re-run of the crashed jobs.
 
 It is a quick look, not a benchmark. Nothing checks that the models ran the same tasks, so
-compare the *Episodes* and *Tasks* columns as well as the rate.
+compare the *Tasks* and *Goals* columns as well as the rate.
 
 ## Copying runs from a cluster
 

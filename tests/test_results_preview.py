@@ -641,7 +641,7 @@ def test_a_variation_that_sets_the_device_is_not_another_configuration(tmp_path)
     rep = reproduce.commands(row.runs)
     assert rep.n_configs == 1 and len(rep.commands) == 1
     assert parse_command(rep.commands[0].text)["device"] == "desktop"
-    episodes = dict(dict(reproduce.configuration(row.runs))["Episodes"])
+    episodes = dict(dict(reproduce.configuration(row.runs))["Tasks"])
     assert episodes["device"] == "varies: desktop 1920×1080, phone 390×844"
 
 
@@ -698,13 +698,13 @@ def test_configuration_reads_none_for_null_and_varies_for_differences(tmp_path):
     assert sections["Agent"]["client"] == "vLLM"
     assert sections["Agent"]["observation"] == "screenshot"
     assert sections["Agent"]["history"] == "on"
-    assert sections["Episodes"]["max steps"] == "varies: 15, 30"
-    assert sections["Episodes"]["ends on"] == reproduce.DEFAULT_TERMINATION
+    assert sections["Tasks"]["max steps"] == "varies: 15, 30"
+    assert sections["Tasks"]["ends on"] == reproduce.DEFAULT_TERMINATION
     assert sections["Sweep"]["grid"] == "1 task × 2 variations"
     assert sections["Sweep"]["seed"] == "1"
     assert "Code" not in sections  # no commit recorded: no line
     config = rows_of(D.document(R.collect([tmp_path])))[0]["details"]["config"]
-    assert ["max steps", "varies: 15, 30"] in {s["name"]: s for s in config}["Episodes"]["items"]
+    assert ["max steps", "varies: 15, 30"] in {s["name"]: s for s in config}["Tasks"]["items"]
 
 
 def test_reproduce_and_configuration_escape_hostile_strings(tmp_path):
@@ -718,6 +718,19 @@ def test_reproduce_and_configuration_escape_hostile_strings(tmp_path):
     args = parse_command(reproduce.commands(row.runs).commands[0].text)
     assert args["parallel_tasks.app_variations"] == [[f"apps/theme={evil}"]]
     assert args["agent"] == evil
+
+
+def test_tooltips_share_the_page_style():
+    """Every tooltip is the page's own: one styled box, never the browser's
+    title tooltip, and it sets the page's font (it sits outside .olb)."""
+    import re
+
+    js = (P.ASSETS / "leaderboard.js").read_text()
+    assert not re.search(r"\btitle: ", js)
+    css = (P.ASSETS / "leaderboard.css").read_text()
+    tipbox = css[css.index(".tipbox {"):]
+    tipbox = tipbox[: tipbox.index("}")]
+    assert "font-family: var(--sans)" in tipbox and "background: var(--panel)" in tipbox
 
 
 def test_the_reproduce_command_has_a_copy_button(tmp_path):
@@ -780,7 +793,9 @@ def test_each_model_has_a_page_with_totals_breakdowns_and_episodes(tmp_path):
     (tab,) = D.document(R.collect([tmp_path]))["suites"].values()
     assert (tab["episodes"], tab["tasks"]) == (4, 2)
     js = (P.ASSETS / "leaderboard.js").read_text()
-    assert 'label: "Episodes"' in js and 'label: "Tasks"' in js and "tasks${ci}" not in js
+    # The page says tasks (one goal in one variation) and goals (distinct ones).
+    assert 'label: "Tasks"' in js and 'label: "Goals"' in js and 'label: "Episodes"' not in js
+    assert "episodes${ci}" not in js
     episodes = row["details"]["episodes"]
     assert len(episodes) == 4 and {e["theme"] for e in episodes} == {"default", "dark"}
     assert all(e["termination"] in ("success", "max_steps", "stopped") for e in episodes)

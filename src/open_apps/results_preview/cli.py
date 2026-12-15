@@ -50,14 +50,14 @@ def summary(results: Results) -> str:
     lines = []
     for r in results.rows:
         if r.rate is None:
-            rate = "    -  (no counted episodes)"
+            rate = "    -  (no counted tasks)"
         else:
             lo, hi = r.ci
             rate = f"{r.rate * 100:5.1f}% [{lo * 100:.1f}-{hi * 100:.1f}]"
         tokens = "" if r.mean_tokens is None else f", {r.mean_tokens:,.0f} tokens"
         lines.append(
             f"{r.rank:>3}. {r.label:<{width}}  success {rate:<19}  "
-            f"{plural(r.episodes, 'episode')}, {plural(r.tasks, 'task')}, "
+            f"{plural(r.episodes, 'task')}, {plural(r.tasks, 'goal')}, "
             f"{r.errored} errored, steps {_num(r.mean_passed_steps)} passed / "
             f"{_num(r.mean_failed_steps)} failed{tokens}"
         )
@@ -72,7 +72,7 @@ def summary(results: Results) -> str:
         extra.append(f"{len(results.skipped)} skipped")
     n = len(results.rows)
     lines.append(
-        f"{plural(n, 'model')}, {plural(results.n_episodes, 'episode')}"
+        f"{plural(n, 'model')}, {plural(results.n_episodes, 'task')}"
         + (f" ({', '.join(extra)})" if extra else "")
     )
     return "\n".join(lines)
