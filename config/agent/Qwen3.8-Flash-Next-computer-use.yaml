@@ -1,3 +1,4 @@
+# label: Qwen3.8 Flash-Next
 # Qwen3.8-Flash-Next (180B MoE vision-language model, Qwen4Exp architecture)
 # via the Qwen3.6-VL tool_call action_parser. bf16 weights are ~360 GB: four
 # H200s or eight H100s (Qwen/Qwen3.8-Flash-Next-FP8 halves that).

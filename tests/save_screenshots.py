@@ -137,6 +137,7 @@ LAYOUT_VARIATIONS = {
     "layout_uilibrary_grid_gallery": ["apps/ui_library/layout=grid_gallery"],
     "layout_files_icons": ["apps/files/layout=icons"],
     "layout_contacts_list_detail": ["apps/contacts/layout=list_detail"],
+    "layout_contacts_avatar_grid": ["apps/contacts/layout=avatar_grid"],
     "layout_passwords_list_detail": ["apps/passwords/layout=list_detail"],
 }
 
@@ -170,6 +171,13 @@ def build_variation_overrides() -> dict[str, list[str]]:
     # per-app `appearance` groups.
     for theme in available_themes():
         variations[f"theme_{theme}"] = [f"apps/theme={theme}"]
+        # The theme in each translated session too (`apps/language` switches
+        # every app and the desktop shell): CJK glyphs and longer German
+        # labels are where a theme's font and spacing tokens give way.
+        for language in ("german", "mandarin"):
+            variations[f"theme_{theme}_{language}"] = [
+                f"apps/theme={theme}", f"apps/language={language}",
+            ]  # fmt: skip
     for name, overrides in LAYOUT_VARIATIONS.items():
         variations[name] = list(overrides)
     return variations

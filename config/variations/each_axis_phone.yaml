@@ -1,0 +1,36 @@
+# @package _global_
+# config/variations/each_axis.yaml on a phone: the same nine cells, one axis at
+# a time, each with `device=phone` added (390x844, touch, a phone user agent).
+# The start page's desktop layout renders as the phone home screen; every
+# other app reflows through its own stylesheet. Run it as a second sweep
+# beside the desktop one, so every cell has a desktop and a phone rate:
+#
+#   uv run launch_parallel_agents.py agents=<a>,<b> tasks=default_tasks variations=each_axis_phone
+#
+# The device sits inside each cell rather than as a top-level override, so
+# phone runs are their own cells in the results preview even when they share
+# a logs root with desktop runs. Keep the cells in step with each_axis.yaml;
+# tests/test_default_tasks.py checks they match.
+parallel_tasks:
+  app_variations:
+    - ["apps/theme=default", "device=phone"]
+    - ["apps/theme=challenging_font", "device=phone"]
+    - ["apps/theme=dark", "device=phone"]
+    - ["apps/theme=material", "device=phone"]
+    - ["apps/theme=mono", "device=phone"]
+    - ["apps/theme=default", "apps/language=german", "device=phone"]
+    - ["apps/theme=default", "apps/language=mandarin", "device=phone"]
+    - ["apps/theme=default",
+       "apps/calendar/layout=agenda_first", "apps/todo/layout=kanban_board",
+       "apps/messenger/layout=split_inbox", "apps/maps/layout=bottom_sheet",
+       "apps/code_editor/layout=top_tree", "apps/start_page/layout=gallery",
+       "apps/contacts/layout=list_detail", "apps/files/layout=folder_tabs",
+       "apps/openbanking/layout=card_list", "apps/onlineshop/layout=grid",
+       "apps/passwords/layout=list_detail", "device=phone"]
+    - ["apps/theme=default",
+       "apps/calendar/layout=sidebar_nav", "apps/todo/layout=grouped_sections",
+       "apps/messenger/layout=compact_list", "apps/maps/layout=sidebar_left",
+       "apps/code_editor/layout=sidebar_right", "apps/start_page/layout=clickable_logos",
+       "apps/contacts/layout=avatar_grid", "apps/files/layout=icons",
+       "apps/openbanking/layout=grouped_by_date", "apps/onlineshop/layout=compact_table",
+       "device=phone"]

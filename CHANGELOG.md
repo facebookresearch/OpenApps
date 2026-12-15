@@ -49,8 +49,8 @@ Contacts is pinned to every task's desktop, so scores are not comparable with
 - **Contacts** (`/contacts`): people with any number of phones and emails, a
   note and a favourite flag. List, card, edit and new forms, delete with a
   confirm step, search, and Copy pills on every number. Layouts `default`
-  (list beside card) and `list_detail` (one pane at a time); content packs
-  for every language and description variation, the misleading ones with
+  (list beside card), `list_detail` (one pane at a time) and `avatar_grid`
+  (avatar tiles with the card below); content packs for every language and description variation, the misleading ones with
   decoys such as a second "Bob". Scored at `/contacts_all`.
 - **Unknown senders**: a thread from a number not in Contacts shows the
   formatted number and a "Not in your contacts" banner whose Add link opens a
@@ -176,6 +176,10 @@ Contacts is pinned to every task's desktop, so scores are not comparable with
   Contacts, and the goal-variation sweep includes `apps/theme` like
   `config.yaml` does, so its runs may differ from earlier ones.
 - The todo "Add button" UI question's answer is the new-todo input row.
+- A sweep job whose web app port is taken before the server binds it retries
+  on a fresh port (up to 3 attempts) instead of failing. Two jobs on one node
+  could pick the same free port, and the second died with "address already
+  in use" before its episode started.
 - `mode=slurm_cluster` sweeps submit again. setuptools 82 removed
   `pkg_resources`, which submitit 1.5.3 imported when submitting, so every
   cluster sweep stopped with `ModuleNotFoundError` before submitting a job.

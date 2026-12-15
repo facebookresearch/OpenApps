@@ -216,12 +216,35 @@ def test_found_every_send_message_task():
     assert len(_CONFIGS) >= 98
 
 
+@pytest.fixture(scope="module")
+def shop_and_bank():
+    """The shop and bank slices of a fresh launch of the default config.
+    The fixture state carries neither the bank nor the whole catalogue, and
+    a composite that buys before it messages needs both to build."""
+    import tempfile
+
+    from hydra import compose, initialize_config_dir
+    from starlette.testclient import TestClient
+
+    from open_apps.apps.start_page.main import app, initialize_routes_and_configure_task
+
+    logs_dir = tempfile.mkdtemp(prefix="openapps-recipients-")
+    with initialize_config_dir(version_base=None, config_dir=str(config_dir())):
+        cfg = compose(config_name="config", overrides=[f"logs_dir={logs_dir}"])
+    Path(cfg.databases_dir).mkdir(parents=True, exist_ok=True)
+    initialize_routes_and_configure_task(cfg.apps)
+    client = TestClient(app)
+    return {"online_shop": client.get("/onlineshop_all").json(), "openbanking": client.get("/openbanking_all").json()}
+
+
 @pytest.mark.parametrize("node", _CONFIGS)
-def test_every_send_message_task_builds_against_the_seed(node):
+def test_every_send_message_task_builds_against_the_seed(node, request):
     """A task naming someone the seed can't resolve to one thread would only
     fail at scoring time, mid-episode. Catch it here."""
     with open(_STATES_DIR / "initial_state.json", encoding="utf-8") as f:
         initial = json.load(f)
+    if "BuyWithCardTask" in json.dumps(node):
+        initial.update(request.getfixturevalue("shop_and_bank"))
     task = instantiate(node)
     target = task.get_target_state(initial)
     assert target["messenger"] != initial["messenger"]

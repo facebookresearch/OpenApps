@@ -861,6 +861,10 @@ class AgentLauncher(OpenAppsLauncher):
             with sigint_deferred():
                 stop_process_group(apps_process)
         print("OpenApps successfully stopped.")
+        self._release_webapp_handles()
+
+    def _release_webapp_handles(self) -> None:
+        """Close the web app's lifeline and log handle, if open."""
         lifeline = getattr(self, "_lifeline", None)
         if lifeline is not None:
             os.close(lifeline)

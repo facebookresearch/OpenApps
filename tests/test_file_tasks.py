@@ -556,6 +556,16 @@ def _shipped_tasks():
     return out
 
 
+def _touches_files(task) -> bool:
+    """A files task, or a composite with one among its sub-tasks -- by type,
+    so a copy in another task file (default_tasks) is recognised too."""
+    from open_apps.tasks.tasks import CompositeTask, _FileTask
+
+    if isinstance(task, CompositeTask):
+        return any(_touches_files(sub) for sub in task.subtasks)
+    return isinstance(task, _FileTask)
+
+
 @pytest.fixture(scope="module")
 def seeded_state(client, apps_cfg):
     """One capture of the default seed, shared by the guard below (a reset
@@ -581,6 +591,8 @@ def test_every_shipped_task_leaves_files_alone(seeded_state, group, key):
     task = instantiate(OmegaConf.load(config_dir() / "tasks" / f"{group}.yaml")[key])
     if not hasattr(task, "get_target_state"):
         pytest.skip("scored without a state target")
+    if _touches_files(task):
+        pytest.skip("a files task: changing files is its point (tested above)")
     initial = seeded_state
     target = task.get_target_state(initial)
     before = {r["path"] for r in initial["files"]["files"]}
