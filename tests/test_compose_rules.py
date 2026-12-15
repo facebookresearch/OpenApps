@@ -73,8 +73,8 @@ def test_rule_ids_are_unique():
 def test_rule_keys_are_known(catalog, rule):
     """A typo'd key would silently never match (or always match `null`)."""
     known = set(catalog.groups) | set(catalog.scalars) | set(WATCHED_PATHS) | FACTS
-    # config/benchmark/ arrives with the leaderboard branch; until then the
-    # rule never fires, and the temp-tree tests below exercise it.
+    # config/benchmark/ is only named by config_parallel_tasks.yaml's
+    # defaults, and does not exist at all without the leaderboard package.
     known.add("benchmark")
     for key in [*rule.when, *(rule.fix or {})]:
         assert key in known or key.startswith("apps."), key
@@ -86,6 +86,8 @@ def test_rule_group_values_name_real_options(catalog, rule):
         if key in catalog.groups:
             names = {o.name for o in catalog.groups[key].options}
             for v in value if isinstance(value, list) else [value]:
+                if isinstance(v, str) and v.startswith("!="):
+                    continue  # an operator ("!=None"), not an option name
                 assert v in names, f"{key}={v}"
 
 

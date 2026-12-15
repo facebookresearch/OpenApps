@@ -402,7 +402,15 @@ class SuiteParallelTasksConfig(ParallelTasksConfig):
         heldout_path: Optional[str] = None,
         agent_configs: Optional[Sequence[str]] = None,
         task_configs: Optional[Sequence[str]] = None,
+        repeats: int = 1,
     ) -> None:
+        if int(repeats) != 1:
+            # Validation holds a bundle to one run per cell and seed; a
+            # suite's own seeds are its repeats.
+            raise ValueError(
+                "benchmark=<suite> runs each cell once per seed; drop "
+                "parallel_tasks.repeats (or run without benchmark= for an ad-hoc sweep)."
+            )
         if task_configs is not None:
             raise ValueError(
                 "benchmark=<suite> pins its own tasks; drop the tasks= file "

@@ -469,6 +469,8 @@ SWEEP_ONLY = {"serve", "variations"}
 
 def test_groups_config_yaml_names_keep_every_target(bench, catalog):
     for path, group in catalog.groups.items():
+        if path == "benchmark":
+            continue  # sweep-only and pins the sweep: checked on its own above
         expected = ["sweep"] if path in SWEEP_ONLY else list(catalog.targets)
         assert group.targets == expected, path
         assert not group.pins_sweep, path

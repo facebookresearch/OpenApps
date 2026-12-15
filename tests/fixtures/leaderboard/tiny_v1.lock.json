@@ -96,7 +96,7 @@
      {
       "app": "messenger",
       "where": {
-       "with": "Bob"
+       "handle": "+15550100002"
       },
       "count": 1
      }
@@ -116,14 +116,14 @@
      {
       "app": "messenger",
       "where": {
-       "with": "Charlie"
+       "handle": "+15550100003"
       },
       "count": 1
      },
      {
       "app": "messenger",
       "where": {
-       "with": "Alice"
+       "handle": "+15550100001"
       },
       "count": 1
      }

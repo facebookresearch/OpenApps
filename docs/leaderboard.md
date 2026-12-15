@@ -8,7 +8,7 @@ extra_javascript:
 ---
 
 <div class="leaderboard-host">
-<openapps-leaderboard src="../assets/leaderboard/leaderboard.json"></openapps-leaderboard>
+<openapps-leaderboard src="../assets/leaderboard/leaderboard.json" composer-href="../composer/"></openapps-leaderboard>
 </div>
 
 !!! note "align_v1 is a draft"

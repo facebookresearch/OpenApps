@@ -196,7 +196,9 @@ def site(tmp_path_factory):
         "<!doctype html><title>composer</title>"
     )
 
-    embed = _embed_markup()
+    # Each page says for itself whether the site has a composer, whatever
+    # docs/leaderboard.md sets today.
+    embed = re.sub(r' composer-href="[^"]*"', "", _embed_markup())
     head = '<meta charset="utf-8"><link rel="stylesheet" href="../assets/leaderboard/leaderboard.css">'
     script = '<script src="../assets/leaderboard/leaderboard.js"></script>'
     pages = {
@@ -204,8 +206,8 @@ def site(tmp_path_factory):
         "empty": "../data/empty.json",
         "missing": "../data/nope.json",
         "hostile": "../data/hostile.json",
-        # The site once the composer page is merged: docs/leaderboard.md
-        # then sets composer-href, and Reproduce appears.
+        # A site with the composer page: docs/leaderboard.md sets
+        # composer-href, and Reproduce appears.
         "with-composer": "../data/full.json",
     }
     for name, src in pages.items():

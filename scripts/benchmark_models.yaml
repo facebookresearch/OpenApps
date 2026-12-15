@@ -105,3 +105,53 @@ models:
     hf_model: google/gemma-4-31B-it
     params_b: 31
     gpus: {h100: 2, h200: 1}
+  Qwen3.8-27B-computer-use:
+    kind: vllm
+    hf_model: Qwen/Qwen3.8-27B
+    params_b: 27
+    gpus: {h100: 2, h200: 1}
+  # 180B MoE, ~360 GB of bf16 weights (its agent config).
+  Qwen3.8-Flash-Next-computer-use:
+    kind: vllm
+    hf_model: Qwen/Qwen3.8-Flash-Next
+    params_b: 180
+    gpus: {h100: 8, h200: 4}
+  Fara-7B:
+    kind: vllm
+    hf_model: microsoft/Fara-7B
+    params_b: 8
+    gpus: {h100: 1, h200: 1}
+  # The tokenizer on main fails under Transformers v5; both checkpoints load
+  # the OpenCUA-7B revision that fixes it (see config/agent/OpenCUA-7B.yaml).
+  OpenCUA-7B:
+    kind: vllm
+    hf_model: xlangai/OpenCUA-7B
+    params_b: 8
+    gpus: {h100: 1, h200: 1}
+    vllm_args: [--tokenizer, xlangai/OpenCUA-7B, --tokenizer-revision, 50a22000cd3d3b8f187b307bfd3563714854425a]
+  OpenCUA-32B:
+    kind: vllm
+    hf_model: xlangai/OpenCUA-32B
+    params_b: 33
+    gpus: {h100: 2, h200: 1}
+    vllm_args: [--tokenizer, xlangai/OpenCUA-7B, --tokenizer-revision, 50a22000cd3d3b8f187b307bfd3563714854425a]
+  # Native tool calling (config/agent/native-tool-call-computer-use.yaml): the
+  # server decodes the model's own call grammar. Sizes and flags from each
+  # agent config: one 8xH100 node per replica, 64k context.
+  GLM-5.3-Flash-computer-use:
+    kind: vllm
+    hf_model: zai-org/GLM-5.3-Flash
+    params_b: 321
+    # 328 GB of FP8 weights.
+    gpus: {h100: 8, h200: 4}
+    max_model_len: 65536
+    vllm_args: [--enable-auto-tool-choice, --tool-call-parser, glm47, --reasoning-parser, glm47]
+  DeepSeek-V4.1-Flash-computer-use:
+    kind: vllm
+    hf_model: deepseek-ai/DeepSeek-V4.1-Flash-1017
+    params_b: 763
+    # 510 GB of FP8 + int8 expert weights: four H200s would hold them with
+    # little left for KV, so a whole node either way.
+    gpus: {h100: 8, h200: 8}
+    max_model_len: 65536
+    vllm_args: [--enable-auto-tool-choice, --tool-call-parser, deepseek_v41, --reasoning-parser, deepseek_v41]
