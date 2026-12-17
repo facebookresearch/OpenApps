@@ -250,6 +250,35 @@ class TestActions:
         fresh.post("/files/move", data={"path": PERMIT, "folder": "Downloads"})
         assert "Downloads/Parking Permit 2026.png" in paths()
 
+    # A Move confirmed with nothing chosen used to post no folder, which the
+    # store reads as the root: the file left Documents for a place the dialog
+    # never offered, and a files task scored the stray move as the agent's.
+    @pytest.mark.parametrize("data", [{}, {"folder": ""}, {"folder": " "}, {"folder": "."}, {"folder": "/"}],
+                             ids=["missing", "empty", "blank", "dot", "slash"])
+    def test_move_without_a_destination_changes_nothing_and_says_so(self, fresh, data):
+        before = files_store.snapshot()
+        r = fresh.post("/files/move", data={"path": PERMIT, **data})
+        assert files_store.snapshot() == before
+        assert r.status_code == 200
+        assert 'role="alert"' in r.text and "Choose a folder to move" in r.text
+        assert 'action="/files/move"' in r.text  # the dialog stays open to choose again
+
+    @pytest.mark.parametrize("folder", ["Nowhere", "../Documents", "Documents/../Downloads"])
+    def test_move_to_an_invalid_destination_changes_nothing_and_says_so(self, fresh, folder):
+        before = files_store.snapshot()
+        r = fresh.post("/files/move", data={"path": PERMIT, "folder": folder})
+        assert files_store.snapshot() == before
+        assert 'role="alert"' in r.text and "can’t be moved there" in r.text
+
+    def test_move_dialog_waits_for_a_choice(self, client):
+        html = client.get(f"/files/move?path={quote(PERMIT)}", headers={"HX-Request": "true"}).text
+        submit = re.search(r'<button[^>]*type="submit"[^>]*>', html).group(0)
+        assert "disabled" in submit
+        radios = re.findall(r'<input[^>]*name="folder"[^>]*>', html)
+        assert radios and not any('value=""' in r for r in radios), "the root is not a destination the dialog offers"
+        # Choosing a folder is what enables Move.
+        assert re.search(r'<fieldset[^>]*onchange="[^"]*disabled', html)
+
     def test_duplicate(self, fresh):
         fresh.post("/files/duplicate", data={"path": PACKING})
         assert "Documents/Packing List (2).txt" in paths()

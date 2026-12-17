@@ -75,6 +75,7 @@ ui:
   exists_error: "In {folder} gibt es schon eine Datei namens „{name}“. Wähle einen anderen Namen."
   invalid_name_error: "Namen dürfen nicht leer sein, nicht mit einem Punkt beginnen und keinen Schrägstrich enthalten."
   move_error: "Die Datei kann nicht dorthin bewegt werden. Wähle einen anderen Ordner."
+  move_choose_error: "Wähle einen Ordner, in den „{name}“ bewegt werden soll."
   not_found: "Diese Datei oder dieser Ordner ist nicht hier. Vielleicht wurde sie bewegt, umbenannt oder gelöscht."
   back_to_files: "Zu Dateien"
   back_to: "Zurück zu {folder}"

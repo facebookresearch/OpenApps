@@ -742,6 +742,13 @@ def info_dialog(entry):
 
 
 def move_dialog(entry, error: str = ""):
+    """The top-level folders, the item's own shown checked but disabled.
+    The root is not offered: nothing lives there but folders.
+
+    Move stays disabled until another folder is chosen. The checked
+    current folder is disabled, so it never submits; with nothing else
+    chosen the form posts no ``folder`` at all, and ``files_move`` refuses
+    that rather than reading it as the root."""
     u = ui()
     here = parent_of(entry.path)
     folders = list(files_store.DEFAULT_FOLDERS) + [files_store.CODE] + [
@@ -752,12 +759,14 @@ def move_dialog(entry, error: str = ""):
                  icon(Icon.FOLDER, size=16), folder_label(f), cls="fs-choice"))
         for f in folders
     ]
+    enable_submit = ("this.form.querySelector('button[type=submit]').disabled ="
+                     " !this.querySelector('input[name=folder]:checked:not(:disabled)')")
     return dialog_frame(
         u.move_title.format(name=entry.name),
         Input(type="hidden", name="path", value=entry.path),
-        Fieldset(Legend(u.move_to_label, cls="sr-only"), Ul(*choices)),
+        Fieldset(Legend(u.move_to_label, cls="sr-only"), Ul(*choices), onchange=enable_submit),
         P(error, cls="fs-error", role="alert") if error else None,
-        footer=[cancel_button(folder_url(here)), Button(u.move_submit, type="submit", cls="fs-btn is-primary")],
+        footer=[cancel_button(folder_url(here)), Button(u.move_submit, type="submit", cls="fs-btn is-primary", disabled=True)],
         action="/files/move",
     )
 
@@ -839,11 +848,11 @@ def trash_window(dialog=None):
             Thead(Tr(Th(cfg().columns.name), Th(u.where_label, cls="is-kind"), Th(u.deleted_label, cls="is-date"),
                      Th(u.remaining_label), Th(Span(u.actions_label, cls="sr-only")))),
             Tbody(*rows),
-            cls="fs-table",
+            cls="fs-table is-trash",
         )
     else:
         body = P(u.trash_empty, cls="fs-empty")
-    content = Section(head, body, cls="fs-content", id="files-content", aria_label=cfg().trash_label)
+    content = Section(head, body, cls="fs-content is-trash", id="files-content", aria_label=cfg().trash_label)
     # No preview pane: nothing in the bin is opened or selected, only
     # restored or deleted, and the names need the room.
     win = window(TRASH_URL, toolbar("", view="list", sort="name", label=cfg().trash_label, upload=False), content,
@@ -1160,9 +1169,18 @@ def files_move_dialog(req, path: str = ""):
 
 @app.post("/files/move")
 def files_move(req, path: str = "", folder: str = "", then: str = ""):
+    """Move ``path`` into ``folder``, which must be a folder the user chose.
+
+    A missing or blank ``folder`` names the root to the store, so it is
+    refused here, not passed on: that is what a Move confirmed with nothing
+    chosen posts, and a file sent to the root would be a state change the
+    user never asked for (and one a files task would score)."""
     entry = get_entry(path)
     if entry is None:
         return not_found()
+    if not "/".join(p for p in folder.strip().split("/") if p not in ("", ".")):
+        error = ui().move_choose_error.format(name=entry.name)
+        return show_dialog(req, move_dialog(entry, error), folder=parent_of(path))
     try:
         moved = files_store.move(path, folder)
     except (ValueError, FileNotFoundError, NotADirectoryError):
