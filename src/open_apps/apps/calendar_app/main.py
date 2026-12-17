@@ -1059,10 +1059,7 @@ def get(req):
     if error_message:
         # The redirects carry the English message in the URL (kept as-is so
         # existing links and checks still match); the pack translates it.
-        content = _content()
-        messages = content.get("error_messages") if content is not None else None
-        if messages and error_message in messages:
-            error_message = str(messages[error_message])
+        error_message = error_text(error_message)
     error_div = Div(error_message, cls="error-message") if error_message else ""
 
     return (
@@ -1336,13 +1333,36 @@ async def delete_event(id: int):
         )
 
 
-@rt("/calendar/create_event")
-def get():
+_FORM_FIELDS = ("title", "date", "description", "url", "invitees", "location", "recurring")
+
+
+def error_text(message: str) -> str:
+    """The pack's wording for one of the app's English error messages (the
+    keys of `error_messages`), or the message itself."""
+    content = _content()
+    messages = content.get("error_messages") if content is not None else None
+    if messages and message in messages:
+        return str(messages[message])
+    return message
+
+
+def create_event_page(values: dict | None = None, error: str = ""):
+    """The Add Event form, optionally filled in with ``values`` under the
+    English ``error``.
+
+    A refused submission comes back here with everything that was typed
+    still in place, rather than as a redirect to the month view that threw
+    the input away: an agent that typed the date wrongly should fix the date,
+    not retype the whole event (and an agent that gives up on retyping
+    leaves a half-done task).
+    """
+    values = values or {}
     # Get all existing locations for the dropdown (still needed for the create event form)
     all_locations = get_all_locations()
 
     def get_input_attrs(field_name: str, defaults: dict) -> dict:
-        """Builds input placeholder and aria label attributes from config."""
+        """Builds input placeholder and aria label attributes from config,
+        and the value submitted last time, if any."""
         attrs = defaults.copy()
         add_event_config = app.config.calendar.style.add_event_display
         try:
@@ -1361,7 +1381,16 @@ def get():
         except AttributeError:
             pass
 
+        if values.get(field_name) and defaults.get("type"):
+            attrs["value"] = values[field_name]
         return attrs
+
+    recurring = values.get("recurring") or "none"
+
+    def recurrence_option(value: str, default: str):
+        return Option(recurrence_label(value, default), value=value, selected=recurring == value)
+
+    error_div = Div(error_text(error), cls="error-message", role="alert") if error else ""
 
     return (Title(L("create_event_page_title", "Creating a new event")),
             Container(
@@ -1370,6 +1399,7 @@ def get():
         logo_title_container,
         Form(
             H3(L("create_event_heading", "Create New Event")),
+            error_div,
 
             Label(L("title_field_label", "Title"), For="title"),
             Input(**get_input_attrs('title', {'type': 'text', 'id': 'title', 'name': 'title', 'required': True})),
@@ -1378,7 +1408,10 @@ def get():
             Input(**get_input_attrs('date', {'type': 'text', 'id': 'date', 'name': 'date', 'required': True})),
 
             Label(L("description_field_label", "Description"), For="description"),
-            Textarea(**get_input_attrs('description', {'id': 'description', 'name': 'description'})),
+            Textarea(
+                values.get("description", ""),
+                **get_input_attrs('description', {'id': 'description', 'name': 'description'}),
+            ),
 
             Label(L("url_field_label", "URL"), For="url"),
             Input(**get_input_attrs('url', {'type': 'url', 'id': 'url', 'name': 'url'})),
@@ -1391,10 +1424,10 @@ def get():
 
             Label(L("recurring_field_label", "Recurring"), For="recurring"),
             Select(
-                Option(recurrence_label("none", "Not Recurring"), value="none", selected=True),
-                Option(recurrence_label("weekly", "Weekly"), value="weekly"),
-                Option(recurrence_label("monthly", "Monthly"), value="monthly"),
-                Option(recurrence_label("yearly", "Yearly"), value="yearly"),
+                recurrence_option("none", "Not Recurring"),
+                recurrence_option("weekly", "Weekly"),
+                recurrence_option("monthly", "Monthly"),
+                recurrence_option("yearly", "Yearly"),
                 id="recurring",
                 name="recurring"
             ),
@@ -1406,18 +1439,33 @@ def get():
         create_footer(hide_add_button=True),
     ))
 
+
+@rt("/calendar/create_event")
+def get():
+    return create_event_page()
+
+
+def refused(values: dict, error: str):
+    """The form again, filled in, with a 422: the submission was not saved.
+    `FtResponse` keeps FastHTML's full-page rendering and only sets the
+    status, as the contacts app's form errors do."""
+    return FtResponse(create_event_page(values, error), status_code=422)
+
+
 @rt("/calendar/create_event/save_text", methods=["POST"])
 async def save_text(request):  # Add async here
+    values = {}
     try:
         # Get form data directly
         form = await request.form()
-        title = form.get("title", "")
-        date = form.get("date", "")
-        description = form.get("description", "")
-        url = form.get("url", "")
-        location = form.get("location", "")
-        invitees = form.get("invitees", "")
-        recurring = form.get("recurring", "none")
+        values = {name: form.get(name, "") for name in _FORM_FIELDS}
+        title = values["title"]
+        date = values["date"]
+        description = values["description"]
+        url = values["url"]
+        location = values["location"]
+        invitees = values["invitees"]
+        recurring = values["recurring"] or "none"
 
         # Set recurring to None if "none" is selected
         if recurring == "none":
@@ -1425,17 +1473,13 @@ async def save_text(request):  # Add async here
 
         if not all([title, date]):
             logger.error("No text content received")
-            return RedirectResponse(
-                url="/calendar?error=No+content+provided", status_code=303
-            )
+            return refused(values, "No content provided")
         # examine whether date follows the format YYYY-MM-DD
         try:
             datetime.strptime(date, "%Y-%m-%d")
         except ValueError:
             logger.error("Invalid date format. Expected YYYY-MM-DD.")
-            return RedirectResponse(
-                url="/calendar?error=Invalid+date+format", status_code=303
-            )
+            return refused(values, "Invalid date format")
 
         # Create a new Event object
         event = Event(
@@ -1456,7 +1500,7 @@ async def save_text(request):  # Add async here
         return RedirectResponse(url="/calendar", status_code=303)
     except Exception as e:
         logger.error(f"Error processing form: {str(e)}")
-        return RedirectResponse(url="/calendar?error=Failed+to+process+form")
+        return refused(values, "Failed to process form")
 
 
 def get_calendar_routes():
