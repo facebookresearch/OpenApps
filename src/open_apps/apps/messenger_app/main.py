@@ -1792,6 +1792,13 @@ def index(key: str):
             hx_swap="beforeend",
             hx_trigger="submit",
             _="on submit halt",
+            # Send on a blank field does nothing, as in every messenger: no
+            # request, and any stray whitespace is cleared. The route ignores
+            # blank messages too; this only spares the round trip.
+            hx_on__before_request=(
+                "if (!this.elements.msg.value.trim()) {"
+                " event.preventDefault(); this.elements.msg.value = ''; }"
+            ),
         )(
             Group(
                 ChatInput(),
@@ -1865,6 +1872,14 @@ _CLOSE_PREVIOUS_RUN_END = Script("""
 # Handle the form submission
 @app.post("/messages/send")
 def send(msg: str, interlocutor: str, messages: list[str] = None):
+    # A blank message is not a message: ignore it before anything is stored.
+    # Without this, Send on an empty (or whitespace-only) field wrote an empty
+    # message and then the auto-reply to it -- two spurious changes to the
+    # state a task is scored on. Guarded here, not only in the composer,
+    # because agents and scripts POST to this route directly. The input comes
+    # back cleared, as after a real send, and the transcript gets nothing.
+    if not msg.strip():
+        return ChatInput()
     if not messages:
         messages = []
     messages.append(msg.rstrip())

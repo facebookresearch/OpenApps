@@ -275,6 +275,32 @@ class TestThread:
         classes = re.findall(r'<div class="(chat chat-(?:start|end)[^"]*)"', html)
         assert classes[0] == "chat chat-end msg-first msg-last"
 
+    @pytest.mark.parametrize("blank", ["", "   ", "\t\n "])
+    def test_blank_send_changes_nothing(self, tmp_path, blank):
+        # Send on an empty field used to store an empty message *and* the
+        # auto-reply to it: two spurious messages in the state a task is
+        # scored on, from a click that should have done nothing.
+        client = build_client(tmp_path)
+        before = client.get("/messages_all").json()
+        response = client.post("/messages/send", data={"msg": blank, "interlocutor": ALICE})
+        assert response.status_code == 200
+        assert client.get("/messages_all").json() == before
+        html = strip_assets(response.text)
+        # Nothing is appended to the transcript; only the input comes back,
+        # cleared, through its out-of-band swap.
+        assert 'class="chat ' not in html
+        assert find_tag(html, "input", id="msg-input", hx_swap_oob="true")
+        assert 'value="' not in find_tag(html, "input", id="msg-input")
+
+    def test_composer_does_not_submit_a_blank_message(self, tmp_path):
+        # The server guard is what keeps state clean; the client guard keeps
+        # a blank Send from making a request at all. Asserted on the markup
+        # because Chromium cannot always launch where these tests run.
+        html = strip_assets(build_client(tmp_path).get(f"/messages/{ALICE}/").text)
+        form = find_tag(html, "form", class_="msg-composer")
+        assert "hx-on--before-request" in form
+        assert "trim()" in form
+
 
 def add_contact(first_name, *handles, last_name=""):
     """Save a contact straight into the Contacts tables (this branch has no
