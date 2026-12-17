@@ -79,6 +79,7 @@ ui:
   exists_error: "There’s already a file named “{name}” in {folder}. Choose a different name."
   invalid_name_error: "Names can’t be empty, start with a dot, or contain a slash."
   move_error: "That file can’t be moved there. Choose another folder."
+  move_choose_error: "Choose a folder to move “{name}” to."
   not_found: "That file or folder isn’t here. It may have been moved, renamed or deleted."
   back_to_files: "Go to Files"
   back_to: "Back to {folder}"

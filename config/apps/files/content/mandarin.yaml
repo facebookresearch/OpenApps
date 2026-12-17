@@ -75,6 +75,7 @@ ui:
   exists_error: "{folder} 中已有名为“{name}”的文件。请换一个名称。"
   invalid_name_error: "名称不能为空、不能以句点开头，也不能包含斜杠。"
   move_error: "无法将该文件移到那里。请选择其他文件夹。"
+  move_choose_error: "请选择要将“{name}”移到的文件夹。"
   not_found: "找不到该文件或文件夹。它可能已被移动、重新命名或删除。"
   back_to_files: "前往文件"
   back_to: "返回 {folder}"
