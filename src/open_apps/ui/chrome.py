@@ -529,9 +529,22 @@ def chrome_parts(
     if maximized and show_titlebar:
         attrs["data-oa-maximized"] = ""
 
+    # The band the dock stands in, as an opaque strip the width of the
+    # window. The reserved padding (chrome.css) only lets the *end* of a page
+    # scroll clear of the dock; until then the page ran on underneath it, and
+    # a control drawn there -- visible around and through the translucent
+    # dock -- took the click on a dock icon instead. With the band painted
+    # over, what shows in it is the dock and nothing else: a control is either
+    # visible and clickable or hidden until scrolled up. Outside #oa-chrome,
+    # like the title bar, because it is the bottom of the *window*: it paints
+    # in the app's theme, not the desktop's. CSS shows it only where space is
+    # reserved -- not over the desktop's wallpaper, not when maximized.
+    shelf = Div(id="oa-dock-shelf", aria_hidden="true") if show_dock else None
+
     return ChromeParts(
         head=f"<style id=\"oa-chrome-css\">{chrome_css()}</style>",
         body=(to_xml(titlebar) if titlebar is not None else "")
+        + (to_xml(shelf) if shelf is not None else "")
         + to_xml(layer)
         + f"<script id=\"oa-chrome-js\">{chrome_js()}</script>",
         html_attrs=attrs,

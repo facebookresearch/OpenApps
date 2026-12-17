@@ -36,7 +36,14 @@ from starlette.testclient import TestClient
 
 from open_apps.chrome_middleware import ChromeMiddleware, ChromeParts, inject
 from open_apps.theme import load_theme, render_theme_css
-from open_apps.ui.chrome import AgentCursor, ChromeApp, Dock, TitleBar, chrome_parts
+from open_apps.ui.chrome import (
+    AgentCursor,
+    ChromeApp,
+    Dock,
+    TitleBar,
+    chrome_css,
+    chrome_parts,
+)
 
 CONFIG_DIR = str((Path(__file__).resolve().parent.parent / "config").resolve())
 
@@ -271,6 +278,22 @@ class TestChromeParts:
 
     def test_maximized_hands_back_the_dock_space(self):
         assert "data-oa-maximized" in parts(maximized=True).html_attrs
+
+    def test_dock_shelf_comes_with_the_dock_outside_its_layer(self):
+        # Outside #oa-chrome so it paints in the app's tokens, like the title
+        # bar; hidden from the tree because it is decoration.
+        body = parts().body
+        shelf = re.search(r'<div [^>]*id="oa-dock-shelf"[^>]*>', body)
+        assert shelf and 'aria-hidden="true"' in shelf.group(0)
+        assert shelf.start() < body.index('id="oa-chrome"')
+        assert 'id="oa-dock-shelf"' not in parts(compose_chrome("apps.chrome.dock.enabled=False")).body
+
+    def test_dock_shelf_is_drawn_only_where_space_is_reserved(self):
+        css = chrome_css()
+        assert "#oa-dock-shelf { display: none; }" in css
+        shelf = re.search(r'html\[data-oa-dock="reserve"\]:not\(\[data-oa-maximized\]\) #oa-dock-shelf \{(.*?)\}', css, re.DOTALL)
+        assert shelf and "position: fixed" in shelf.group(1)
+        assert "height: var(--oa-dock-space)" in shelf.group(1)
 
     def test_cursor_colours_come_from_tokens_not_hexes(self):
         body = parts(compose_chrome("apps.chrome.cursor.colors=[color-primary,color-accent]")).body
