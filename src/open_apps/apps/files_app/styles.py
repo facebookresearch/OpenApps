@@ -380,6 +380,12 @@ styles = Style("""
     /* The viewer fills the window, so the page around it must not scroll too:
        one scrollbar, inside the document, like Preview. */
     html:has(.fs-root:not(.is-phone) .fs-viewer) { overflow: hidden; }
+    /* The one page where app content does run on under the dock, so the
+       chrome's dock shelf -- which elsewhere hides that band -- stands down.
+       Only document pixels pass under it, and both scrolling columns pad
+       their ends by the dock's height, so the last page and the last
+       thumbnail still scroll clear of it. */
+    html:has(.fs-root:not(.is-phone) .fs-viewer) #oa-dock-shelf { display: none; }
     .fs-viewer.is-plain { grid-template-columns: minmax(0, 1fr); grid-template-areas: "bar" "pages"; }
     .fs-viewer-bar {
         grid-area: bar;
@@ -406,6 +412,7 @@ styles = Style("""
         grid-area: thumbs; overflow-y: auto;
         display: flex; flex-direction: column; align-items: center; gap: calc(var(--space) * 1.5);
         margin: 0; padding: calc(var(--space) * 1.5) var(--space);
+        padding-bottom: calc(var(--space) * 1.5 + var(--oa-dock-space, 0px));
         list-style: none;
         border-right: 1px solid var(--color-border);
     }
