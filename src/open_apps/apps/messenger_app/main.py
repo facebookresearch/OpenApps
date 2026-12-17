@@ -1079,6 +1079,36 @@ _LAYOUT_STYLES = Style("""
         background: color-mix(in srgb, var(--color-fg) 6%, var(--color-bg)) !important;
     }
 
+    /* ---------- Page column ----------
+       A thread (and the split window) is a frame with the composer at its
+       foot, so it has to fit in the window: the page is one column exactly
+       the window's height -- less the title bar and the dock's reserved
+       space -- with the header on top and the frame taking what is left, up
+       to the 80vh it always had. A fixed 80vh ignored the chrome: at 1280x800
+       the page ran 40px past the window and the message input sat under the
+       dock, where a click on it opened a dock app instead. Flex rather than a
+       calc of the header's height, so a theme's larger type cannot push the
+       composer back under. */
+    .msg-page.is-framed {
+        display: flex;
+        flex-direction: column;
+        height: calc(100vh - var(--oa-titlebar-h, 0px) - var(--oa-dock-space, 0px));
+        /* A margin under the frame, so its rounded foot clears the window
+           edge instead of sitting flush on it. */
+        padding-bottom: var(--space);
+        box-sizing: border-box;
+    }
+    .msg-page.is-framed > * { flex: none; }
+    .msg-page.is-framed > main.msg-thread,
+    .msg-page.is-framed > .messenger-split,
+    .msg-page.is-framed > main.msg-split-main {
+        flex: 0 1 80vh;
+        min-height: 0;
+        height: auto;
+    }
+    .msg-page.is-framed > main.msg-split-main { display: flex; flex-direction: column; }
+    .msg-page.is-framed > main.msg-split-main > .messenger-split { flex: 1 1 auto; min-height: 0; height: auto; }
+
     /* ---------- Thread frame ---------- */
     main.msg-thread {
         display: flex;
@@ -1657,14 +1687,16 @@ def index():
             )
         )
 
-    # The active layout is a class on <body> (see `set_environment`), so no
-    # wrapper class is needed here.
+    # The active layout is a class on <body> (see `set_environment`). The
+    # wrapper's class only says whether the page is a framed window that has
+    # to fit above the dock (see `.msg-page.is-framed`).
     return Div(
         messenger_theme(),
         i18n_script(),
         _LAYOUT_STYLES,
         logo_title_container,
         page,
+        cls="msg-page" + (" is-framed" if current_layout() == "split_inbox" else ""),
     )
 
 def _legacy_thread_key(name):
@@ -1844,6 +1876,7 @@ def index(key: str):
         _LAYOUT_STYLES,
         logo_title_container,
         body,
+        cls="msg-page is-framed",
     )
 
 

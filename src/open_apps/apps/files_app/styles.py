@@ -60,8 +60,11 @@ styles = Style("""
         color: var(--color-fg);
         max-width: 1280px;
         margin: 0 auto;
-        padding: calc(var(--space) * 2) calc(var(--space) * 3)
-                 calc(var(--space) * 2 + var(--oa-dock-space, 0px));
+        /* No dock space at the foot: the chrome pads <html> by it already,
+           and the window's height below subtracts it, so adding it here as
+           well ran the page that much past the window -- with the window's
+           last rows under the dock. */
+        padding: calc(var(--space) * 2) calc(var(--space) * 3);
     }
     .fs-root a { text-decoration: none; color: inherit; }
     /* Pico gives canvases `overflow: visible`, which Chromium warns about on
@@ -527,7 +530,7 @@ styles = Style("""
     }
 
     /* Phone: one pane, full-width rows. */
-    .fs-root.is-phone { padding: var(--space) var(--space) calc(var(--space) + var(--oa-dock-space, 0px)); }
+    .fs-root.is-phone { padding: var(--space); }
     .fs-root.is-phone .fs-window { grid-template-columns: minmax(0, 1fr); grid-template-areas: "bar" "main"; height: auto; min-height: 0; border-radius: var(--radius); }
     .fs-root.is-phone .fs-search input[type="search"] { width: 100%; }
     .fs-root.is-phone .fs-search { flex: 1 1 100%; order: 3; }
