@@ -11,7 +11,7 @@ from fasthtml.common import (
     , Textarea, Select, Option, Label, Script, Link, Style, Table, Thead, Tbody, Tr, Th, Td,
     Ul, Li, Hr, Article, Button, RedirectResponse, Container, MarkdownJS, Span, Time,
     HighlightJS, database, dataclass)
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from itertools import groupby
 from open_apps import i18n
 from open_apps.frontend import local_hdrs
@@ -465,6 +465,12 @@ class Event:
     location: Optional[str] = None
     invitees: Optional[str] = None
     recurring: Optional[str] = None  # Can be 'weekly', 'monthly', 'yearly', or None
+    # Occurrences of a recurring event deleted one at a time ("Delete this
+    # event"), as comma-separated YYYY-MM-DD dates, the way `invitees` is
+    # stored. None on every event nobody has touched, so `AppStateComparison`
+    # (which drops empty fields) still sees seeded events exactly as before,
+    # while a stray single-occurrence deletion shows up as a change.
+    excluded_dates: str | None = None
 
 
 def set_environment(config):
@@ -475,7 +481,10 @@ def set_environment(config):
     db = database(config.calendar.database_path)
     # create new events
     global events
-    events = db.create(Event, pk="id")
+    # `transform` adds columns the dataclass has gained (`excluded_dates`) to a
+    # database left over from an older checkout; without it those rows read
+    # back with the field UNSET.
+    events = db.create(Event, pk="id", transform=True)
     # add events from hydra config
     update_db_from_hydra()
     # init logo title container
@@ -672,6 +681,60 @@ def get_month_calendar(year, month):
     return cal, month_name(month)
 
 
+def parse_day(value):
+    """A YYYY-MM-DD string as a date, or None for anything else."""
+    try:
+        return datetime.strptime(str(value), "%Y-%m-%d").date()
+    except ValueError:
+        return None
+
+
+def excluded_dates(event) -> set:
+    """The occurrences of ``event`` deleted with "Delete this event"."""
+    return {d.strip() for d in (event.excluded_dates or "").split(",") if d.strip()}
+
+
+def occurs_on(event, day) -> bool:
+    """Whether ``event`` is shown on ``day``: the stored date, or for a
+    recurring event a later repeat of it, minus its excluded dates. The same
+    rule the grid, agenda and RSS expand by, used to check a date that
+    arrives in a URL or a form before it is shown or deleted."""
+    start = parse_day(event.date)
+    if start is None or day is None or day < start:
+        return False
+    if day.isoformat() in excluded_dates(event):
+        return False
+    if day == start:
+        return True
+    if event.recurring == "weekly":
+        return day.weekday() == start.weekday()
+    if event.recurring == "monthly":
+        return day.day == start.day
+    if event.recurring == "yearly":
+        return (day.month, day.day) == (start.month, start.day)
+    return False
+
+
+def without_excluded(occurrences, stored_events):
+    """Drop the occurrences whose series has excluded their date.
+
+    Applied once to each view's finished list rather than inside every
+    recurrence branch, so the direct (stored-date) events and the expanded
+    repeats are filtered alike.
+    """
+    excluded = {e.id: excluded_dates(e) for e in stored_events}
+    return [e for e in occurrences if e.date not in excluded.get(e.id, ())]
+
+
+def event_href(event):
+    """An event's detail link. A recurring event's carries the occurrence's
+    date, which the detail page shows and "Delete this event" deletes;
+    a one-off event's link is unchanged."""
+    if event.recurring:
+        return f"/calendar/event/{event.id}?date={event.date}"
+    return f"/calendar/event/{event.id}"
+
+
 def generate_rss_feed():
     fg = FeedGenerator()
     fg.title("Calendar Events")
@@ -686,8 +749,10 @@ def generate_rss_feed():
         fe = fg.add_entry()
         fe.title(event.title)
         fe.description(event.description)
-        fe.link(href=f"https://example.com/calendar/event/{event.id}")
-        fe.pubDate(datetime.strptime(event.date, "%Y-%m-%d"))
+        fe.link(href=f"https://example.com{event_href(event)}")
+        # feedgen refuses a naive datetime (the feed used to answer 500);
+        # events carry a date only, so it is published as midnight UTC.
+        fe.pubDate(datetime.strptime(event.date, "%Y-%m-%d").replace(tzinfo=UTC))
 
     return fg.rss_str(pretty=True)
 
@@ -748,8 +813,11 @@ def get_events_for_month(year, month):
         # Parse the original event date
         event_date = datetime.strptime(event.date, "%Y-%m-%d").date()
 
-        # If the original event is in this month, it's already included
-        if event_date.year == year and event_date.month == month:
+        # Weekly repeats can fall in the start month and are checked by day below.
+        if event.recurring != "weekly" and (year, month) <= (
+            event_date.year,
+            event_date.month,
+        ):
             continue
 
         # Handle different recurrence types
@@ -800,8 +868,8 @@ def get_events_for_month(year, month):
             for day in range(1, month_days + 1):
                 check_date = datetime(year, month, day).date()
 
-                # If it's the same weekday, add a recurring instance
-                if check_date.weekday() == event_weekday:
+                # The original date is already in the direct events.
+                if check_date > event_date and check_date.weekday() == event_weekday:
                     recurring_date = f"{year}-{month:02d}-{day:02d}"
                     recurring_event = Event(
                         id=event.id,
@@ -815,7 +883,7 @@ def get_events_for_month(year, month):
                     )
                     all_month_events.append(recurring_event)
 
-    return all_month_events
+    return without_excluded(all_month_events, all_events)
 
 
 def get_upcoming_events(start_date=None, end_date=None):
@@ -841,7 +909,7 @@ def get_upcoming_events(start_date=None, end_date=None):
         event_date = datetime.strptime(event.date, "%Y-%m-%d").date()
 
         # Get the date range to check
-        current_date = start_date
+        current_date = max(start_date, event_date)
         while current_date <= end_date:
             include_event = False
             recurring_date = None
@@ -882,7 +950,8 @@ def get_upcoming_events(start_date=None, end_date=None):
 
             current_date += timedelta(days=1)
 
-    return sorted(all_events, key=lambda e: e.date)  # Sort events by date
+    # Sort events by date
+    return sorted(without_excluded(all_events, all_stored_events), key=lambda e: e.date)
 
 
 def show_main_layout(year, month, view="calendar", event_id=None):
@@ -1056,10 +1125,7 @@ def get(req):
     if error_message:
         # The redirects carry the English message in the URL (kept as-is so
         # existing links and checks still match); the pack translates it.
-        content = _content()
-        messages = content.get("error_messages") if content is not None else None
-        if messages and error_message in messages:
-            error_message = str(messages[error_message])
+        error_message = error_text(error_message)
     error_div = Div(error_message, cls="error-message") if error_message else ""
 
     return (
@@ -1130,7 +1196,7 @@ def event_chip(event):
     tooltip = f"{event.title}, {event.location}" if event.location else event.title
     return A(
         event.title,
-        href=f"/calendar/event/{event.id}",
+        href=event_href(event),
         cls="event-link event-chip",
         title=tooltip,
     )
@@ -1248,7 +1314,7 @@ def agenda(year, month, upcoming_events, today):
             Li(
                 Span(L("all_day_label", "All day"), cls="agenda-time"),
                 Div(
-                    A(e.title, href=f"/calendar/event/{e.id}", cls="agenda-event-link"),
+                    A(e.title, href=event_href(e), cls="agenda-event-link"),
                     Span(e.location, cls="agenda-location") if e.location else "",
                     cls="agenda-event-body",
                 ),
@@ -1273,9 +1339,69 @@ def get_calendar_content(year, month, view, cal, month_events):
     return agenda(year, month, upcoming_events, today)
 
 
+def delete_controls(event, occurrence):
+    """The detail page's delete action.
+
+    A one-off event keeps its single "Delete Event" button. A recurring one
+    gets two labelled buttons instead, "Delete this event" (``occurrence``
+    only) and "Delete all events" (the series), so neither a person nor an
+    agent can delete a whole series by accident: there is no default. The
+    form has no text field, so Enter cannot submit it with the first button
+    either.
+    """
+    action = f"/calendar/event/{event.id}/delete"
+    if not event.recurring:
+        return Form(
+            Button(L("delete_event_label", "Delete Event"), type="submit", cls="outline error"),
+            method="post",
+            action=action,
+        )
+    # Every occurrence of the series deleted but the URL's: nothing left to
+    # delete one at a time, only the series.
+    this_event = (
+        Button(
+            L("delete_this_event_label", "Delete this event"),
+            type="submit", name="scope", value="occurrence", cls="outline error",
+        )
+        if occurrence
+        else ""
+    )
+    return Form(
+        P(
+            L(
+                "delete_recurring_prompt",
+                "This is a recurring event. Delete only this occurrence, or every event in the series?",
+            ),
+            id="delete-scope-prompt",
+        ),
+        Input(type="hidden", name="date", value=occurrence or ""),
+        Div(
+            this_event,
+            Button(
+                L("delete_all_events_label", "Delete all events"),
+                type="submit", name="scope", value="series", cls="outline error",
+            ),
+            role="group",
+            aria_label=L("delete_event_label", "Delete Event"),
+            aria_describedby="delete-scope-prompt",
+        ),
+        method="post",
+        action=action,
+    )
+
+
 @rt("/calendar/event/{id}")
-def get(id: int):
+def get(id: int, date: str = ""):
     event = events[id]
+    # The occurrence the grid / agenda link was for. A date that is not one
+    # of the series' (hand-typed, or already deleted) falls back to the
+    # stored date, the page every link opened before.
+    occurrence = parse_day(date)
+    if not occurs_on(event, occurrence):
+        occurrence = parse_day(event.date)
+        if not occurs_on(event, occurrence):
+            occurrence = None
+    shown_date = occurrence.isoformat() if occurrence else event.date
     event_url = (
         A(L("event_link_label", "Event Link"), href=event.url, target="_blank")
         if event.url
@@ -1290,12 +1416,6 @@ def get(id: int):
             f"{recurrence_label(event.recurring, event.recurring.capitalize())}"
         )
 
-    # Create delete form
-    delete_form = Form(
-        Button(L("delete_event_label", "Delete Event"), type="submit", cls="outline error"),
-        method="post",
-        action=f"/calendar/event/{id}/delete",
-    )
     return (
         Title(event.title),
         Container(
@@ -1304,13 +1424,13 @@ def get(id: int):
             logo_title_container,
             Article(
                 H3(event.title),
-                P(f"{L('date_label', 'Date')}: {event.date}"),
+                P(f"{L('date_label', 'Date')}: {shown_date}"),
                 P(f"{L('location_label', 'Location')}: {event.location}") if event.location else "",
                 recurring_info,
                 Div(event.description, cls="marked"),
                 event_url,
                 Hr(),
-                delete_form,
+                delete_controls(event, occurrence.isoformat() if occurrence else None),
             ),
             create_footer(),
         ),
@@ -1318,12 +1438,29 @@ def get(id: int):
 
 
 @rt("/calendar/event/{id}/delete", methods=["POST"])
-async def delete_event(id: int):
+async def delete_event(id: int, request):
+    """Delete an event, or with ``scope=occurrence`` one date of a series.
+
+    ``scope=occurrence`` adds ``date`` to the series' ``excluded_dates`` and
+    is refused unless ``date`` is one the series is shown on. ``series``,
+    and a POST with no scope at all, delete the stored event as this route
+    always has; the page itself never sends a scope-less delete for a
+    recurring event. A one-off event is deleted whatever the scope.
+    """
+    form = await request.form()
+    scope = form.get("scope", "")
     try:
-        # Delete from database
         event = events[id]
-        events.delete(id)
-        logger.info(f"Successfully deleted event: {event.title} on {event.date}")
+        if scope == "occurrence" and event.recurring:
+            day = parse_day(form.get("date", ""))
+            if not occurs_on(event, day):
+                raise ValueError(f"{form.get('date')!r} is not an occurrence of event {id}")
+            dates = sorted(excluded_dates(event) | {day.isoformat()})
+            events.update({"id": id, "excluded_dates": ",".join(dates)})
+            logger.info(f"Deleted the {day} occurrence of: {event.title}")
+        else:
+            events.delete(id)
+            logger.info(f"Successfully deleted event: {event.title} on {event.date}")
         return RedirectResponse(url="/calendar", status_code=303)
 
     except Exception as e:
@@ -1333,13 +1470,36 @@ async def delete_event(id: int):
         )
 
 
-@rt("/calendar/create_event")
-def get():
+_FORM_FIELDS = ("title", "date", "description", "url", "invitees", "location", "recurring")
+
+
+def error_text(message: str) -> str:
+    """The pack's wording for one of the app's English error messages (the
+    keys of `error_messages`), or the message itself."""
+    content = _content()
+    messages = content.get("error_messages") if content is not None else None
+    if messages and message in messages:
+        return str(messages[message])
+    return message
+
+
+def create_event_page(values: dict | None = None, error: str = ""):
+    """The Add Event form, optionally filled in with ``values`` under the
+    English ``error``.
+
+    A refused submission comes back here with everything that was typed
+    still in place, rather than as a redirect to the month view that threw
+    the input away: an agent that typed the date wrongly should fix the date,
+    not retype the whole event (and an agent that gives up on retyping
+    leaves a half-done task).
+    """
+    values = values or {}
     # Get all existing locations for the dropdown (still needed for the create event form)
     all_locations = get_all_locations()
 
     def get_input_attrs(field_name: str, defaults: dict) -> dict:
-        """Builds input placeholder and aria label attributes from config."""
+        """Builds input placeholder and aria label attributes from config,
+        and the value submitted last time, if any."""
         attrs = defaults.copy()
         add_event_config = app.config.calendar.style.add_event_display
         try:
@@ -1358,7 +1518,16 @@ def get():
         except AttributeError:
             pass
 
+        if values.get(field_name) and defaults.get("type"):
+            attrs["value"] = values[field_name]
         return attrs
+
+    recurring = values.get("recurring") or "none"
+
+    def recurrence_option(value: str, default: str):
+        return Option(recurrence_label(value, default), value=value, selected=recurring == value)
+
+    error_div = Div(error_text(error), cls="error-message", role="alert") if error else ""
 
     return (Title(L("create_event_page_title", "Creating a new event")),
             Container(
@@ -1367,6 +1536,7 @@ def get():
         logo_title_container,
         Form(
             H3(L("create_event_heading", "Create New Event")),
+            error_div,
 
             Label(L("title_field_label", "Title"), For="title"),
             Input(**get_input_attrs('title', {'type': 'text', 'id': 'title', 'name': 'title', 'required': True})),
@@ -1375,7 +1545,10 @@ def get():
             Input(**get_input_attrs('date', {'type': 'text', 'id': 'date', 'name': 'date', 'required': True})),
 
             Label(L("description_field_label", "Description"), For="description"),
-            Textarea(**get_input_attrs('description', {'id': 'description', 'name': 'description'})),
+            Textarea(
+                values.get("description", ""),
+                **get_input_attrs('description', {'id': 'description', 'name': 'description'}),
+            ),
 
             Label(L("url_field_label", "URL"), For="url"),
             Input(**get_input_attrs('url', {'type': 'url', 'id': 'url', 'name': 'url'})),
@@ -1388,10 +1561,10 @@ def get():
 
             Label(L("recurring_field_label", "Recurring"), For="recurring"),
             Select(
-                Option(recurrence_label("none", "Not Recurring"), value="none", selected=True),
-                Option(recurrence_label("weekly", "Weekly"), value="weekly"),
-                Option(recurrence_label("monthly", "Monthly"), value="monthly"),
-                Option(recurrence_label("yearly", "Yearly"), value="yearly"),
+                recurrence_option("none", "Not Recurring"),
+                recurrence_option("weekly", "Weekly"),
+                recurrence_option("monthly", "Monthly"),
+                recurrence_option("yearly", "Yearly"),
                 id="recurring",
                 name="recurring"
             ),
@@ -1403,18 +1576,33 @@ def get():
         create_footer(hide_add_button=True),
     ))
 
+
+@rt("/calendar/create_event")
+def get():
+    return create_event_page()
+
+
+def refused(values: dict, error: str):
+    """The form again, filled in, with a 422: the submission was not saved.
+    `FtResponse` keeps FastHTML's full-page rendering and only sets the
+    status, as the contacts app's form errors do."""
+    return FtResponse(create_event_page(values, error), status_code=422)
+
+
 @rt("/calendar/create_event/save_text", methods=["POST"])
 async def save_text(request):  # Add async here
+    values = {}
     try:
         # Get form data directly
         form = await request.form()
-        title = form.get("title", "")
-        date = form.get("date", "")
-        description = form.get("description", "")
-        url = form.get("url", "")
-        location = form.get("location", "")
-        invitees = form.get("invitees", "")
-        recurring = form.get("recurring", "none")
+        values = {name: form.get(name, "") for name in _FORM_FIELDS}
+        title = values["title"]
+        date = values["date"]
+        description = values["description"]
+        url = values["url"]
+        location = values["location"]
+        invitees = values["invitees"]
+        recurring = values["recurring"] or "none"
 
         # Set recurring to None if "none" is selected
         if recurring == "none":
@@ -1422,17 +1610,13 @@ async def save_text(request):  # Add async here
 
         if not all([title, date]):
             logger.error("No text content received")
-            return RedirectResponse(
-                url="/calendar?error=No+content+provided", status_code=303
-            )
+            return refused(values, "No content provided")
         # examine whether date follows the format YYYY-MM-DD
         try:
             datetime.strptime(date, "%Y-%m-%d")
         except ValueError:
             logger.error("Invalid date format. Expected YYYY-MM-DD.")
-            return RedirectResponse(
-                url="/calendar?error=Invalid+date+format", status_code=303
-            )
+            return refused(values, "Invalid date format")
 
         # Create a new Event object
         event = Event(
@@ -1453,7 +1637,7 @@ async def save_text(request):  # Add async here
         return RedirectResponse(url="/calendar", status_code=303)
     except Exception as e:
         logger.error(f"Error processing form: {str(e)}")
-        return RedirectResponse(url="/calendar?error=Failed+to+process+form")
+        return refused(values, "Failed to process form")
 
 
 def get_calendar_routes():

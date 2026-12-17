@@ -11,8 +11,17 @@ OPENAPPS_DEV_OVERRIDES="apps/theme=dark apps/calendar/content=german" ./scripts/
 ```
 
 Routes: `/calendar` (current month), `/calendar/calendar_content/<year>/<month>?view=calendar|agenda`
-(any month; `direction=prev|next` steps it), `/calendar/event/<id>`,
+(any month; `direction=prev|next` steps it), `/calendar/event/<id>` (a recurring
+event's links add `?date=<YYYY-MM-DD>`, the occurrence clicked),
 `/calendar/create_event`, and `/calendar_all`, the JSON every reward reads.
+
+Deleting a one-off event is one "Delete Event" button. A recurring event's page
+asks instead, with two buttons and no default: "Delete this event" removes only
+the occurrence the page was opened on (its date is added to the series'
+`excluded_dates`, which the grid, agenda, mini-month and RSS feed all skip), and
+"Delete all events" removes the series. Add Event refuses a missing title or
+date and a date that is not `YYYY-MM-DD`, and shows the form again with the
+error and everything that was typed.
 
 ## Varying the calendar
 
@@ -137,6 +146,9 @@ uv run launch_agent.py agent=dummy tasks=longer_horizon task_name=cancel_and_res
 `agent=dummy` clicks at random, which is enough to watch a run end to end.
 `AddEventTask` compares the whole calendar after the run against the initial
 state plus the new event, so a stray deletion fails it as well.
+`remove_otto_birthday` removes a yearly event, so it takes "Delete all
+events": "Delete this event" leaves the birthday on the calendar (and the
+`excluded_dates` it adds is a change like any other).
 
 ## Inspecting the data
 
@@ -144,7 +156,8 @@ The seed is `events:` in the content pack: `title`, `date` (`YYYY-MM-DD`),
 `description` (Markdown), `url`, `location`, `invitees`, and optional
 `recurring` (`weekly`, `monthly`, `yearly`; recurring events are expanded at
 render time, not stored repeatedly). `long_descriptions` appends events with
-`+events:`.
+`+events:`. The table has one more column, `excluded_dates`: the occurrences
+deleted one at a time, comma-separated, empty until someone does.
 
 While the server runs, `/calendar_all` returns the table as JSON (the reward
 surface). The SQLite file is `calendar.db` in the run's databases directory

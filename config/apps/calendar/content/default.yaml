@@ -50,6 +50,10 @@ location_label: "Location"
 recurring_label: "Recurring"
 event_link_label: "Event Link"
 delete_event_label: "Delete Event"
+# A recurring event's two delete buttons: one occurrence, or the series.
+delete_this_event_label: "Delete this event"
+delete_all_events_label: "Delete all events"
+delete_recurring_prompt: "This is a recurring event. Delete only this occurrence, or every event in the series?"
 back_to_calendar_label: "Back to Calendar"
 create_event_page_title: "Creating a new event"
 create_event_heading: "Create New Event"
@@ -66,7 +70,8 @@ recurrence_options:
   weekly: "Weekly"
   monthly: "Monthly"
   yearly: "Yearly"
-# The error banner: the redirect URL carries the English message, mapped here.
+# The error banner (and the refused Add Event form): the app passes the
+# English message, mapped here.
 error_messages:
   "Failed to delete event": "Failed to delete event"
   "No content provided": "No content provided"
