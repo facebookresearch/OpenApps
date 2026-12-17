@@ -311,6 +311,14 @@ The dock is the cross-app shortcut layer for long-horizon tasks: one click (or
 **All apps** panel listing everything. It shows the desktop's pinned apps by
 default, so pinning on the desktop docks the app too.
 
+The dock never covers an app. On app pages it stands on an opaque strip the
+width of the window, and the page is padded by the same height, so a control
+is either in view and clickable or out of view until scrolled up. A click
+aimed at something on screen never lands on a dock icon. Full-height apps
+(Messenger's threads, Contacts, Passwords, Files, the code editor, Maps) fit
+above the dock as they first render. Only the desktop's wallpaper has the dock
+floating over it.
+
 ```bash
 uv run launch.py apps.chrome.dock.show=all              # every app, ignoring pins
 uv run launch.py apps.chrome.dock.exclude=[messages]    # take one out of the dock
