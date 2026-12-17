@@ -46,6 +46,7 @@ editor_description_label: "Code-Editor zum Bearbeiten von {file}"
 spaces_label: "Leerzeichen: {n}"
 reveal_in_files_label: "In Dateien zeigen"
 welcome_fallback_label: "Willkommen! Viel Spaß beim Programmieren!"
+binary_file_label: "Diese Datei ist keine Textdatei und kann im Editor nicht angezeigt werden."
 
 +filesystem:
   - type: file
