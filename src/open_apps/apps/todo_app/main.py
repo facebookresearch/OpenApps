@@ -248,7 +248,8 @@ def kanban_edit_form(todo):
 def kanban_column_header(col, editing, count):
     if editing:
         return Form(
-            Input(name="title", value=kanban_titles[col]),
+            # autofocus: see `whole_edit_form`.
+            Input(name="title", value=kanban_titles[col], autofocus=True),
             Button(label("save_label", "Save"), cls="todo-btn save-btn"),
             hx_put=f"/todo/kanban/header/{col}",
             target_id="todo-board",

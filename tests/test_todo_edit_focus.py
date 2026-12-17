@@ -73,6 +73,23 @@ def test_edit_form_autofocuses_its_title(tmp_path, layout):
     assert "autofocus" in title_input.group(0)
 
 
+def test_renaming_a_kanban_column_autofocuses_its_name(tmp_path):
+    """Clicking a column's heading swaps in the same kind of one-field form;
+    it gets the same focus, for the same reason."""
+    with initialize(version_base=None, config_path="../config/"):
+        config = compose(
+            config_name="config",
+            overrides=[f"logs_dir={tmp_path}", "apps/todo/layout=kanban_board"],
+        )
+    Path(config.databases_dir).mkdir(parents=True, exist_ok=True)
+    todo_main.set_environment(config.apps)
+    html = TestClient(todo_main.app).get("/todo/kanban/header/in_progress").text
+    assert html.count("autofocus") == 1
+    name_input = re.search(r'<input[^>]*\bautofocus\b[^>]*>', html)
+    assert name_input is not None
+    assert 'value="In Progress"' in name_input.group(0)
+
+
 @pytest.mark.slow
 @pytest.mark.parametrize("layout", LAYOUTS)
 def test_clicking_edit_focuses_the_title_in_view(tmp_path_factory, layout):
