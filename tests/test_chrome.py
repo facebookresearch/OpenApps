@@ -338,6 +338,18 @@ def test_start_page_has_dock_and_cursor_but_no_titlebar(client):
     assert 'id="oa-titlebar"' not in html
 
 
+def test_only_the_desktop_floats_the_dock(client):
+    # The UI Library is not in the app inventory, so it has no ``current``
+    # app either; it used to get the desktop's floating dock, and its last
+    # controls sat under the dock with no reserved space to scroll them clear.
+    def dock_mode(path):
+        # From the <html> tag: the inlined stylesheet names both modes.
+        return re.search(r'<html[^>]* data-oa-dock="(\w+)"', client.get(path).text).group(1)
+
+    assert dock_mode("/") == "overlay"
+    assert dock_mode("/uilibrary") == "reserve"
+
+
 def test_scoring_endpoints_are_untouched(client):
     assert "oa-chrome" not in client.get("/todo_all").text
     assert "oa-chrome" not in client.get("/desktop_all").text
