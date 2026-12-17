@@ -588,3 +588,39 @@ def test_an_old_name_keyed_pack_is_refused_not_seeded_empty(tmp_path):
     Path(config.databases_dir).mkdir(parents=True, exist_ok=True)
     with pytest.raises(ValueError, match="old `chat_history` format"):
         messenger.set_environment(config.apps)
+
+
+@pytest.mark.slow
+def test_send_on_a_blank_field_makes_no_request(tmp_path_factory):
+    """The composer's guard, in a real browser: the markup test above only
+    proves the attribute is there, not that htmx honours it (an `hx-on`
+    spelling it does not know is silently ignored, and the request goes out)."""
+    playwright_api = pytest.importorskip("playwright.sync_api")
+    from tests.save_screenshots import launch_variation, stop_server
+    from tests.test_dock_clearance import LAPTOP, _open_chromium
+
+    with playwright_api.sync_playwright() as p:
+        browser, page = _open_chromium(p, playwright_api, LAPTOP)
+        launcher, process = launch_variation(
+            "messenger_blank_send", tmp_path_factory.mktemp("blank_send"), overrides=[]
+        )
+        try:
+            sends = []
+            page.on("request", lambda r: sends.append(r) if r.url.endswith("/messages/send") else None)
+            page.goto(f"{launcher.web_app_url}/messages/{ALICE}/", wait_until="load")
+            before = page.locator("#chatlist .chat").count()
+            for blank in ("", "   "):
+                page.fill("#msg-input", blank)
+                page.click("button.msg-send")
+                page.wait_for_timeout(300)
+            assert sends == []
+            assert page.input_value("#msg-input") == ""
+            assert page.locator("#chatlist .chat").count() == before
+            # The guard lets a real message through.
+            page.fill("#msg-input", "hi")
+            with page.expect_response(lambda r: r.url.endswith("/messages/send")):
+                page.click("button.msg-send")
+            page.wait_for_function(f"document.querySelectorAll('#chatlist .chat').length === {before + 2}")
+        finally:
+            browser.close()
+            stop_server(launcher, process)
