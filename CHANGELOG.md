@@ -183,6 +183,8 @@ Contacts is pinned to every task's desktop, so scores are not comparable with
 - `save_screenshots.py` exits 1 only on a mismatch. A capture with no
   reference is listed as saved but not compared, instead of failing every
   run on 23 missing references.
+- BrowserGym's `task_seed` follows the top-level `seed` instead of a fixed
+  42, so a run has one seed. OpenApps tasks are deterministic and ignore it.
 
 ## [2.0.0] - 2026-10-23
 
