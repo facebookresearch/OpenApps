@@ -261,8 +261,9 @@ class TestPurchasesUnderTranslatedBank:
         shop, content = translated_shop
         initial = _cross_state(shop)
         _add(shop, DECLINE_SKU, quantity=DECLINE_QTY)
-        location = _checkout(shop, content).headers.get("location", "")
-        assert location.startswith("/onlineshop/checkout?error=")
+        response = _checkout(shop, content)
+        # Refused: the checkout form comes back with the reason, not a redirect.
+        assert response.status_code == 200 and 'role="alert"' in response.text
         current = _cross_state(shop)
         row = current["openbanking"]["transactions"][-1]
         assert row["type"] == _wording(content)["declined_type"]

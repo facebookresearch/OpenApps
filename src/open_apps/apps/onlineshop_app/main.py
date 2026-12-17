@@ -43,7 +43,7 @@ import unicodedata
 import uuid
 from dataclasses import dataclass
 from datetime import datetime
-from urllib.parse import quote, urlencode
+from urllib.parse import quote
 
 from fasthtml.common import *
 # Svg/Rect/Text are not re-exported by fasthtml.common.
@@ -2133,14 +2133,14 @@ def _bank():
     return openbanking if openbanking.accounts is not None else None
 
 
-def _checkout_error(message: str):
-    return RedirectResponse(
-        url=f"/onlineshop/checkout?{urlencode({'error': message})}", status_code=303
-    )
+def _checkout_page(error: str = "", values: dict | None = None):
+    """The checkout form, optionally with an error and the shopper's entries.
 
-
-@rt("/onlineshop/checkout")
-def get(error: str = ""):
+    A refused checkout renders this directly instead of redirecting to the
+    blank form: the redirect cleared everything already typed, so correcting
+    one wrong digit meant re-entering the address too.
+    """
+    values = values or {}
     selected = [row for row in _cart_rows() if row.selected]
     if not selected:
         return page_shell(
@@ -2168,7 +2168,7 @@ def get(error: str = ""):
                 cls="option-group"),
             Div(Label(L("card_expiry_label", "Expiry (MM/YY)"), _for="card_expiry"),
                 Input(id="card_expiry", name="card_expiry", required=True,
-                      autocomplete="off",
+                      autocomplete="off", value=values.get("card_expiry", ""),
                       placeholder=L("card_expiry_placeholder_label", "MM/YY")),
                 cls="option-group"),
             Div(Label(L("card_cvv_label", "CVV"), _for="card_cvv"),
@@ -2177,7 +2177,7 @@ def get(error: str = ""):
                 cls="option-group"),
             Div(Label(L("card_name_label", "Name on Card"), _for="card_name"),
                 Input(id="card_name", name="card_name", required=True,
-                      autocomplete="off"),
+                      autocomplete="off", value=values.get("card_name", "")),
                 cls="option-group"),
         )
 
@@ -2191,10 +2191,13 @@ def get(error: str = ""):
                     H2(L("shipping_heading_label", "Shipping address")),
                     Div(Label(L("full_name_label", "Full Name"), _for="name"),
                         Input(id="name", name="name", required=True,
-                              autocomplete="name"), cls="option-group"),
+                              autocomplete="name", value=values.get("name", "")),
+                        cls="option-group"),
                     Div(Label(L("shipping_address_label", "Shipping Address"), _for="address"),
                         Input(id="address", name="address", required=True,
-                              autocomplete="street-address"), cls="option-group"),
+                              autocomplete="street-address",
+                              value=values.get("address", "")),
+                        cls="option-group"),
                     card_fields,
                     Button(L("place_order_label", "Place Order"),
                            cls="btn btn-primary btn-lg", type="submit"),
@@ -2221,6 +2224,11 @@ def get(error: str = ""):
 
 
 @rt("/onlineshop/checkout")
+def get(error: str = ""):
+    return _checkout_page(error)
+
+
+@rt("/onlineshop/checkout")
 def post(
     name: str = "",
     address: str = "",
@@ -2229,6 +2237,18 @@ def post(
     card_cvv: str = "",
     card_name: str = "",
 ):
+    def _checkout_error(message: str):
+        # Typed back into the form: everything but the card number and CVV.
+        # A payment page never re-displays a full card number or a security
+        # code (PCI DSS keeps the CVV from outliving the authorization at all),
+        # and this page ends up in an agent's screenshots and observations.
+        # The expiry and the name on the card are not secret on their own and
+        # are often the field that was mistyped, so they stay.
+        return _checkout_page(message, {
+            "name": name, "address": address,
+            "card_expiry": card_expiry, "card_name": card_name,
+        })
+
     selected = [row for row in _cart_rows() if row.selected]
     if not selected:
         return RedirectResponse(url="/onlineshop/cart", status_code=303)

@@ -21,6 +21,7 @@ knows anything about rewards.
 
 import contextlib
 import copy
+import html
 import io
 
 import pytest
@@ -125,20 +126,20 @@ def buy(shop_client, **overrides):
 
 
 def buy_expecting_decline(shop_client, **overrides):
-    """Check out expecting a refusal, and return where the shopper is sent.
+    """Check out expecting a refusal, and return the page the shopper sees.
 
-    A decline bounces back to `/onlineshop/checkout` with the reason in the
-    query string, rather than on to `/onlineshop/orders`. The cart survives
-    because the handler returns before it writes an order: it only clears the
-    lines it managed to turn into one.
+    A decline re-renders the checkout form with the reason (and what was
+    typed), rather than redirecting on to `/onlineshop/orders`. The cart
+    survives because the handler returns before it writes an order: it only
+    clears the lines it managed to turn into one.
     """
     form = {"name": SHIP_TO["ship_to_name"], "address": SHIP_TO["ship_to_address"]}
     form.update(GOOD_CARD)
     form.update(overrides)
     response = shop_client.post("/onlineshop/checkout", data=form, follow_redirects=False)
-    location = response.headers.get("location", "")
-    assert location.startswith("/onlineshop/checkout?error="), "checkout was accepted"
-    return location
+    assert response.status_code == 200, "checkout was accepted"
+    assert 'role="alert"' in response.text, "checkout was accepted"
+    return html.unescape(response.text)
 
 
 def clear_cart(shop_client):
@@ -519,10 +520,10 @@ class TestADeclinedPurchase:
     def test_a_refusal_moves_only_the_cart_and_one_ledger_row(self, empty_shop):
         initial = cross_state(empty_shop)
         add_to_cart(empty_shop, DECLINE_SKU, quantity=DECLINE_QTY)
-        location = buy_expecting_decline(empty_shop)
+        page = buy_expecting_decline(empty_shop)
         current = cross_state(empty_shop)
 
-        assert "insufficient+available+credit" in location
+        assert "insufficient available credit" in page
         assert current["online_shop"]["orders"] == initial["online_shop"]["orders"]
         assert current["online_shop"]["cart"][0]["quantity"] == DECLINE_QTY
         assert current["openbanking"]["accounts"] == initial["openbanking"]["accounts"]
@@ -554,8 +555,8 @@ class TestADeclinedPurchase:
         """A wrong CVV writes nothing, so correcting it costs nothing."""
         initial = cross_state(empty_shop)
         add_to_cart(empty_shop, DECLINE_SKU, quantity=DECLINE_QTY)
-        location = buy_expecting_decline(empty_shop, card_cvv="999")
-        assert "insufficient" not in location
+        page = buy_expecting_decline(empty_shop, card_cvv="999")
+        assert "insufficient" not in page
         buy_expecting_decline(empty_shop)
         assert self.declined_task().check_if_task_is_complete(
             initial, cross_state(empty_shop)
@@ -576,10 +577,8 @@ class TestADeclinedPurchase:
         """Why the reporting sub-task is worth points: the figure is not on
         the page the agent is looking at when it fails."""
         add_to_cart(empty_shop, DECLINE_SKU, quantity=DECLINE_QTY)
-        location = buy_expecting_decline(empty_shop)
-        page = empty_shop.get(location).text
+        page = buy_expecting_decline(empty_shop)
         for figure in ("12784", "8715.81", "8,715.81"):
-            assert figure not in location
             assert figure not in page
 
     def test_doing_nothing_fails(self, empty_shop):
