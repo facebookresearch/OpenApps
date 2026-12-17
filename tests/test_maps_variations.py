@@ -146,7 +146,8 @@ class TestEnglishUnchanged:
 
     def test_script_strings(self):
         text = page_text(render())
-        assert text["no_results_label"] == "No results found."
+        assert text["no_results_for_label"] == 'No results for "{query}".'
+        assert text["search_unavailable_label"] == "Search is unavailable right now. Please try again."
         assert text["option_label"] == "Option {n}"
         assert text["time_locale"] == "en-US"
 

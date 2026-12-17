@@ -24,8 +24,11 @@ import hydra
 import pytest
 import requests
 import yaml
+from starlette.testclient import TestClient
 
 from open_apps.apps.map_app import geocoder as geo
+from open_apps.apps.map_app import main as map_main
+from tests.test_maps_layout import render, script
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -328,3 +331,80 @@ class TestNetwork:
         assert set(g.stats().values()) == {0}
         g.search("Paris Texas")
         assert len(fake.calls) == 1 and g.stats()["cache_hit"] == 1
+
+
+# --- Endpoints and page ------------------------------------------------------
+
+
+@pytest.fixture
+def client(monkeypatch, clock):
+    """The maps app on the default pack, with a fresh geocoder on a fake clock."""
+    render()
+    monkeypatch.setattr(map_main, "geocoder", make_geocoder(clock))
+    return TestClient(map_main.app)
+
+
+class TestEndpoints:
+
+    def test_search_answers_from_the_gazetteer(self, monkeypatch, clock, client):
+        fake = nominatim(monkeypatch, clock)
+        response = client.get("/maps/search", params={"q": "Times Square"})
+        assert response.status_code == 200
+        assert response.json()[0]["display_name"].startswith("Times Square,")
+        assert fake.calls == []
+
+    def test_empty_result_is_200_and_empty(self, monkeypatch, clock, client):
+        nominatim(monkeypatch, clock, FakeResponse(200, []))
+        response = client.get("/maps/search", params={"q": "Qwxzzy"})
+        assert response.status_code == 200 and response.json() == []
+
+    def test_unavailable_is_503_with_the_packs_message(self, monkeypatch, clock, client):
+        nominatim(monkeypatch, clock, *[requests.ConnectionError("down")] * 5)
+        response = client.get("/maps/search", params={"q": "Paris Texas"})
+        assert response.status_code == 503
+        assert response.json()["error"] == map_main.LABELS["search_unavailable_label"]
+
+    def test_unavailable_message_is_translated(self, monkeypatch, clock):
+        render(extra=("apps/maps/content=german",))
+        monkeypatch.setattr(map_main, "geocoder", make_geocoder(clock))
+        nominatim(monkeypatch, clock, *[requests.ConnectionError("down")] * 5)
+        response = TestClient(map_main.app).get("/maps/search", params={"q": "Paris Texas"})
+        assert response.status_code == 503
+        assert response.json()["error"] != map_main.LABELS["search_unavailable_label"]
+
+    def test_stats_endpoint_counts_outcomes(self, monkeypatch, clock, client):
+        nominatim(monkeypatch, clock, FakeResponse(200, []), *[requests.ConnectionError("down")] * 5)
+        client.get("/maps/search", params={"q": "Central Park"})
+        client.get("/maps/search", params={"q": "Qwxzzy"})
+        client.get("/maps/search", params={"q": "Paris Texas"})
+        stats = client.get("/maps/geocoder_stats").json()
+        assert stats["gazetteer_hit"] == 1
+        assert stats["empty"] == 1
+        assert stats["failed"] == 1
+        assert stats["network_ok"] == 0
+
+    def test_set_environment_resets_the_counts(self, monkeypatch, clock, client, tmp_path):
+        """A reset starts a new episode; its counts must not carry the last one's."""
+        nominatim(monkeypatch, clock)
+        client.get("/maps/search", params={"q": "Central Park"})
+        config = copy.deepcopy(map_main.app.config)
+        config.maps.database_path = str(tmp_path / "maps.db")
+        map_main.set_environment(config)
+        assert client.get("/maps/geocoder_stats").json()["gazetteer_hit"] == 0
+
+
+class TestPage:
+
+    def test_search_goes_through_the_server(self):
+        js = script(render())
+        assert "nominatim.openstreetmap.org/search" not in js
+        assert "/maps/search?q=" in js
+
+    def test_both_outcomes_have_visible_messages(self):
+        js = script(render())
+        assert "TEXT.no_results_for_label" in js
+        assert "TEXT.search_unavailable_label" in js
+
+    def test_english_messages(self):
+        assert "{query}" in map_main.LABELS["no_results_for_label"]
+        assert "try again" in map_main.LABELS["search_unavailable_label"].lower()
