@@ -5,13 +5,13 @@ This source code is licensed under the license found in the
 LICENSE file in the root directory of this source tree.
 
 Recently Deleted shows every row's Restore and Delete permanently whole, in
-English and German, at the agent's 1280x800 and at phone width.
+English and German, at the agent's 1280x800, on a tablet and at phone width.
 
 A clipped control is still in the DOM, so markup tests pass while an agent
 that reads the screenshot can't see it, or clicks the sliver that is left.
 The bin's even column split once hid most of Restore ("Wiederherstellen" in
-German, and in English too); on a phone the two buttons side by side ran
-past the window. Only layout shows that, so this is a browser test: the app
+German, and in English too); on a tablet or a phone the two buttons side by
+side ran past the window. Only layout shows that, so this is a browser test: the app
 is served from ``TestClient`` through Playwright's request routing, with no
 server process, and skips if no Chromium can start.
 """
@@ -29,6 +29,8 @@ ORIGIN = "http://openapps.test"
 CASES = {
     "english-1280": ([], (1280, 800)),
     "german-1280": (["apps/language=german"], (1280, 800)),
+    "english-tablet": (["device=tablet"], (820, 1180)),
+    "german-tablet": (["apps/language=german", "device=tablet"], (820, 1180)),
     "english-phone": (["device=phone"], (390, 844)),
     "german-phone": (["apps/language=german", "device=phone"], (390, 844)),
 }

@@ -346,6 +346,16 @@ styles = Style("""
        the name takes what is left and truncates (max-width: 0 lets it). */
     .fs-table.is-trash { table-layout: auto; }
     .fs-table.is-trash td:first-child { width: 100%; max-width: 0; }
+    /* Side by side, Restore and Delete permanently need about 18rem, and the
+       other columns about 17rem more. Where the bin's pane is narrower than
+       that plus room for a name (a tablet's, a phone's), the second button
+       ran out of the window; there they stack, at the width of the longer
+       one. Keyed on the pane, not the viewport: the sidebar's share of the
+       viewport differs by device, and desktop keeps its single row. */
+    .fs-content.is-trash { container: files-bin / inline-size; }
+    @container files-bin (max-width: 48rem) {
+        .fs-table.is-trash .fs-row-actions { flex-direction: column; align-items: stretch; }
+    }
 
     /* Dialogs. */
     .fs-dialog article { width: min(28rem, 92vw); }
@@ -534,10 +544,6 @@ styles = Style("""
     .fs-root.is-phone .fs-table { table-layout: auto; }
     .fs-root.is-phone .fs-table col { width: auto; }
     .fs-root.is-phone .fs-col-resize { display: none; }
-    /* Side by side, the bin's Restore and Delete permanently are wider than
-       the phone's window and the second ran off it. Stacked, they take the
-       width of the longer one. */
-    .fs-root.is-phone .fs-table.is-trash .fs-row-actions { flex-direction: column; align-items: stretch; }
     .fs-root.is-phone .fs-viewer { grid-template-columns: minmax(0, 1fr); grid-template-areas: "bar" "pages"; height: auto; min-height: 70vh; }
     .fs-root.is-phone .fs-thumbs { display: none; }
     .fs-root.is-phone .fs-pages { padding: var(--space); }

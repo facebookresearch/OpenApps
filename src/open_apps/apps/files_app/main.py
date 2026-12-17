@@ -852,7 +852,7 @@ def trash_window(dialog=None):
         )
     else:
         body = P(u.trash_empty, cls="fs-empty")
-    content = Section(head, body, cls="fs-content", id="files-content", aria_label=cfg().trash_label)
+    content = Section(head, body, cls="fs-content is-trash", id="files-content", aria_label=cfg().trash_label)
     # No preview pane: nothing in the bin is opened or selected, only
     # restored or deleted, and the names need the room.
     win = window(TRASH_URL, toolbar("", view="list", sort="name", label=cfg().trash_label, upload=False), content,
