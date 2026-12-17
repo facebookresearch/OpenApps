@@ -408,3 +408,53 @@ class TestPage:
     def test_english_messages(self):
         assert "{query}" in map_main.LABELS["no_results_for_label"]
         assert "try again" in map_main.LABELS["search_unavailable_label"].lower()
+
+
+# --- Recorded with the episode -----------------------------------------------
+
+
+class TestLauncherRecordsCounts:
+    """The launcher reads `/maps/geocoder_stats` after the episode and keeps it
+    next to the episode's own results, so an analysis can split map failures
+    the geocoder caused from the agent's."""
+
+    @staticmethod
+    def launcher(tmp_path):
+        from omegaconf import OmegaConf
+
+        from open_apps.launcher import AgentLauncher
+
+        instance = object.__new__(AgentLauncher)
+        instance.config = OmegaConf.create({"logs_dir": str(tmp_path)})
+        instance.web_app_url = "http://localhost:5001"
+        return instance
+
+    def test_counts_are_written_into_the_exp_dir(self, monkeypatch, tmp_path):
+        import io
+
+        from open_apps import launcher as launcher_module
+
+        counts = {name: 0 for name in geo.OUTCOMES} | {"failed": 2}
+        seen = []
+
+        def urlopen(url, timeout=None):
+            seen.append((url, timeout))
+            return io.BytesIO(json.dumps(counts).encode())
+
+        monkeypatch.setattr(launcher_module.urllib.request, "urlopen", urlopen)
+        stats = self.launcher(tmp_path)._record_geocoder_stats(tmp_path)
+        assert stats == counts
+        assert json.loads((tmp_path / "geocoder_stats.json").read_text()) == counts
+        assert seen == [("http://localhost:5001/maps/geocoder_stats", 5)]
+
+    def test_no_maps_app_records_nothing(self, monkeypatch, tmp_path):
+        import urllib.error
+
+        from open_apps import launcher as launcher_module
+
+        def urlopen(url, timeout=None):
+            raise urllib.error.HTTPError(url, 404, "Not Found", None, None)
+
+        monkeypatch.setattr(launcher_module.urllib.request, "urlopen", urlopen)
+        assert self.launcher(tmp_path)._record_geocoder_stats(tmp_path) is None
+        assert not (tmp_path / "geocoder_stats.json").exists()
