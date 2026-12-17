@@ -234,6 +234,48 @@ class TestQuestionGeneration:
         assert correct_day in expected_days
         assert set(day_question.choices.values()) & expected_days == {correct_day}
 
+    @pytest.mark.parametrize(
+        "recurring, excluded, current_month, expected_days",
+        [
+            ("weekly", "2030-02-19", (2030, 2), {"12", "26"}),
+            ("weekly", "2030-02-12,2030-02-26", (2030, 2), {"19"}),
+            ("monthly", "2030-03-12", (2030, 3), set()),
+            ("monthly", "2030-02-12", (2030, 2), set()),
+            ("yearly", "2031-02-12", (2031, 2), set()),
+            ("yearly", "2031-02-12", (2032, 2), {"12"}),
+        ],
+    )
+    def test_calendar_questions_skip_deleted_occurrences(
+        self, recurring, excluded, current_month, expected_days
+    ):
+        """A recurring event's ``excluded_dates`` are occurrences deleted
+        with "Delete this event": the grid skips them, so the questions do."""
+        title = "Recurring project check-in"
+        state = {
+            "calendar": [
+                {
+                    "title": title,
+                    "date": "2030-02-12",
+                    "recurring": recurring,
+                    "excluded_dates": excluded,
+                }
+            ]
+        }
+        questions = generate_questions_from_state(
+            state, apps=["calendar"], current_month=current_month
+        )
+        counts = [
+            q.choices[q.correct]
+            for q in questions
+            if q.question.startswith("How many events are shown")
+        ]
+        assert counts == ([str(len(expected_days))] if expected_days else [])
+        day_answers = {
+            q.choices[q.correct] for q in questions if q.question.startswith("On which")
+        }
+        assert day_answers <= expected_days
+        assert bool(day_answers) == bool(expected_days)
+
     def test_category_coverage(self, client_and_config):
         client, config = client_and_config
         questions = generate_questions_from_client(client, config)

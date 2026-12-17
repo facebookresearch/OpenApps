@@ -112,12 +112,21 @@ def _events_in_month(events: list[dict], year: int, month: int) -> list[dict]:
         if (year, month) < (ev_date.year, ev_date.month):
             continue
         recurring = e.get("recurring") or ""
+        # Occurrences deleted one at a time ("Delete this event"); the grid
+        # skips them.
+        excluded = {x.strip() for x in (e.get("excluded_dates") or "").split(",")}
         if recurring == "weekly":
             event_weekday = ev_date.weekday()
             for day in range(1, cal_mod.monthrange(year, month)[1] + 1):
                 occurrence = date(year, month, day)
-                if occurrence >= ev_date and occurrence.weekday() == event_weekday:
+                if (
+                    occurrence >= ev_date
+                    and occurrence.weekday() == event_weekday
+                    and occurrence.isoformat() not in excluded
+                ):
                     visible.append({**e, "date": occurrence.isoformat()})
+        elif f"{year}-{month:02d}-{ev_date.day:02d}" in excluded:
+            continue
         elif ev_date.year == year and ev_date.month == month:
             visible.append(e)
         elif recurring.lower() == "yearly" and ev_date.month == month:
