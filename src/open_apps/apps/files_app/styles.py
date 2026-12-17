@@ -534,6 +534,10 @@ styles = Style("""
     .fs-root.is-phone .fs-table { table-layout: auto; }
     .fs-root.is-phone .fs-table col { width: auto; }
     .fs-root.is-phone .fs-col-resize { display: none; }
+    /* Side by side, the bin's Restore and Delete permanently are wider than
+       the phone's window and the second ran off it. Stacked, they take the
+       width of the longer one. */
+    .fs-root.is-phone .fs-table.is-trash .fs-row-actions { flex-direction: column; align-items: stretch; }
     .fs-root.is-phone .fs-viewer { grid-template-columns: minmax(0, 1fr); grid-template-areas: "bar" "pages"; height: auto; min-height: 70vh; }
     .fs-root.is-phone .fs-thumbs { display: none; }
     .fs-root.is-phone .fs-pages { padding: var(--space); }
