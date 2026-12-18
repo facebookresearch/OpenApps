@@ -137,6 +137,7 @@ LAYOUT_VARIATIONS = {
     "layout_uilibrary_grid_gallery": ["apps/ui_library/layout=grid_gallery"],
     "layout_files_icons": ["apps/files/layout=icons"],
     "layout_contacts_list_detail": ["apps/contacts/layout=list_detail"],
+    "layout_contacts_avatar_grid": ["apps/contacts/layout=avatar_grid"],
     "layout_passwords_list_detail": ["apps/passwords/layout=list_detail"],
 }
 
