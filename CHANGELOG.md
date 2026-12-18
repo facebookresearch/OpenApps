@@ -106,6 +106,10 @@ Contacts is pinned to every task's desktop, so scores are not comparable with
   `agents=` sweep; `themes=a,b` makes one app variation per theme; and
   `variations=each_axis` / `each_axis_phone` name the baseline plus every other
   theme, language and set of alternate layouts, one change at a time.
+- `tasks=default_tasks`: twelve distinct goals for each of eleven apps (132),
+  each checked winnable, and not already won by doing nothing, under every
+  language the `each_axis` variations select. With `variations=each_axis`
+  that is 1,188 runs per agent.
 
 ### Changed
 
