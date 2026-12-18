@@ -49,8 +49,8 @@ Contacts is pinned to every task's desktop, so scores are not comparable with
 - **Contacts** (`/contacts`): people with any number of phones and emails, a
   note and a favourite flag. List, card, edit and new forms, delete with a
   confirm step, search, and Copy pills on every number. Layouts `default`
-  (list beside card) and `list_detail` (one pane at a time); content packs
-  for every language and description variation, the misleading ones with
+  (list beside card), `list_detail` (one pane at a time) and `avatar_grid`
+  (a grid of avatar tiles, the card opening over it); content packs for every language and description variation, the misleading ones with
   decoys such as a second "Bob". Scored at `/contacts_all`.
 - **Unknown senders**: a thread from a number not in Contacts shows the
   formatted number and a "Not in your contacts" banner whose Add link opens a
@@ -93,6 +93,23 @@ Contacts is pinned to every task's desktop, so scores are not comparable with
   like the OpenBanking set.
 - `pinned_by_default: false` on a start-page inventory entry keeps that app
   out of `desktop.pinned: all`.
+- **Results preview** (`uv run -m open_apps.results_preview <logs>`): a
+  leaderboard of every model's runs, one row per model ranked by task success
+  with a 95% interval, drilling down to each model's runs per task and
+  variation and the command that reproduces them. A local sweep opens it when
+  it finishes (`open_leaderboard=false` turns that off); `--out` writes one
+  self-contained HTML file to share. Shared pages leave out API keys, model
+  servers, paths and cluster settings. See `docs/results-preview.md`.
+- Sweeps: `serve=vllm` starts the agent's model server beside a local sweep
+  and stops it after; `agent.hostname=auto` also tries ports 8000-8009 (so
+  several servers can share a node) and skips hosted-API agents in a mixed
+  `agents=` sweep; `themes=a,b` makes one app variation per theme; and
+  `variations=each_axis` / `each_axis_phone` name the baseline plus every other
+  theme, language and set of alternate layouts, one change at a time.
+- `tasks=default_tasks`: twelve distinct goals for each of eleven apps (132),
+  each checked winnable, and not already won by doing nothing, under every
+  language the `each_axis` variations select. With `variations=each_axis`
+  that is 1,188 runs per agent.
 - `agent.reasoning_effort`: sent as the request's `reasoning_effort`. OpenAI
   and Azure read it directly; vLLM passes it to the model's chat template.
   Unset, the request leaves it out.

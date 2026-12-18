@@ -33,7 +33,14 @@ defaults:
   # Last, so `apps/language=german` can override each app's content group
   # (see config.yaml).
   - apps/language: null
+  # serve=vllm starts the agent's model server beside a local sweep
+  # (config/serve/vllm.yaml); none by default.
+  - serve: null
   - _self_
+  # A named set of app variations (config/variations/), e.g.
+  # `variations=each_axis`. After _self_, so it replaces the ad-hoc
+  # app_variations below.
+  - variations: null
 
 # runs multiple tasks for each app variation in parallel
 parallel_tasks:
@@ -82,6 +89,13 @@ apps:
 # useful to debug configs without launching jobs
 use_wandb: False
 
+# After a local sweep, serve a table of every model's runs under the logs
+# root's parent (one row per model, ranked by task success) and open it in a
+# browser until Ctrl-C; without a display it prints the ssh command to view it.
+# A SLURM sweep prints the command to run once its jobs finish. See
+# open_apps.results_preview.
+open_leaderboard: True
+
 # Sweeps are never interactive. Also required to exist: the launcher starts
 # each job's web app with a `headless=True` override (launcher.py), which
 # Hydra rejects for a key the root config does not define.
@@ -108,6 +122,9 @@ seed: 233
 
 # do not set this. Automatically set to record apps overrides for logging
 app_overrides: null
+# do not set this. The sweep's command line as typed, recorded with every job
+# for the results page (open_apps.results_preview)
+sweep_command: null
 
 # tells hydra to store logs for sweeps or runs in logs_dir
 hydra:
