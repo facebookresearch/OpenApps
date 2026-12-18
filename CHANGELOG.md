@@ -189,6 +189,8 @@ Contacts is pinned to every task's desktop, so scores are not comparable with
   clears 4.5:1 (the stock teal was 1.8:1 on white).
 - Files bin: its columns fit their content, so German's "Wiederherstellen" is
   no longer clipped.
+- BrowserGym's `task_seed` follows the top-level `seed` instead of a fixed
+  42, so a run has one seed. OpenApps tasks are deterministic and ignore it.
 
 ## [2.0.0] - 2026-10-23
 

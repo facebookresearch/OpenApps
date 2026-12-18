@@ -46,6 +46,7 @@ editor_description_label: "用于编辑 {file} 的代码编辑器"
 spaces_label: "空格：{n}"
 reveal_in_files_label: "在文件中显示"
 welcome_fallback_label: "欢迎！祝您每日编程愉快！"
+binary_file_label: "此文件不是文本文件，无法在编辑器中显示。"
 
 +filesystem:
   - type: file

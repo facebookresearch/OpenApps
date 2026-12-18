@@ -222,9 +222,16 @@ def kanban_card(todo):
 
 def whole_edit_form(todo, target: str, cls: str):
     """The inline edit form of the layouts that re-render a whole container
-    (``target``) after saving: the board and the sections."""
+    (``target``) after saving: the board and the sections.
+
+    Every layout's edit form ``autofocus``es its title: htmx focuses that
+    element of swapped-in content once the swap settles, and the focus
+    scrolls it into view. Without it, Edit in the list layout opened its form
+    below the fold with nothing focused, so at the laptop viewport the click
+    changed nothing visible. A real form moves the caret too, and with it an
+    agent's next keystrokes edit the title even if it never clicks there."""
     return Form(
-        Input(id="title", name="title", value=todo.title),
+        Input(id="title", name="title", value=todo.title, autofocus=True),
         Hidden(id="id", value=str(todo.id)),
         CheckboxX(id="done", label=label("done_label", "Done"), checked=bool(todo.done)),
         Button(label("save_label", "Save"), cls="todo-btn save-btn", id="save-button"),
@@ -242,7 +249,8 @@ def kanban_edit_form(todo):
 def kanban_column_header(col, editing, count):
     if editing:
         return Form(
-            Input(name="title", value=kanban_titles[col]),
+            # autofocus: see `whole_edit_form`.
+            Input(name="title", value=kanban_titles[col], autofocus=True),
             Button(label("save_label", "Save"), cls="todo-btn save-btn"),
             hx_put=f"/todo/kanban/header/{col}",
             target_id="todo-board",
@@ -547,7 +555,8 @@ def get(id: int):
         return render_kanban_board(edit_id=id)
     res = Form(
         Group(
-            Input(id="title"),
+            # autofocus: see `whole_edit_form`.
+            Input(id="title", autofocus=True),
             Button(label("save_label", "Save"), cls="todo-btn save-btn", id="save-button"),
         ),
         Hidden(id="id"),
