@@ -87,6 +87,7 @@ def set_environment(config):
     app.htmlkw = {"lang": html_lang(language_of(config.files))}
     logo_title_container = create_logo_header(
         app_config=config.start_page.apps.files,
+        apps_config=config,
         base_url="/files",
         current_file_path=__file__,
     )
@@ -839,7 +840,7 @@ def trash_window(dialog=None):
             Thead(Tr(Th(cfg().columns.name), Th(u.where_label, cls="is-kind"), Th(u.deleted_label, cls="is-date"),
                      Th(u.remaining_label), Th(Span(u.actions_label, cls="sr-only")))),
             Tbody(*rows),
-            cls="fs-table",
+            cls="fs-table is-trash",
         )
     else:
         body = P(u.trash_empty, cls="fs-empty")
