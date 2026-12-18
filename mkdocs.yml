@@ -22,6 +22,7 @@ exclude_docs: |
 
 nav:
   - Start: index.md
+  - "How OpenApps Compares": comparison.md
   - Manual Installation: installation.md
   - "Config Composer": composer.md
   - Online Shop: onlineshop.md
