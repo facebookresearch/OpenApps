@@ -189,6 +189,8 @@ Contacts is pinned to every task's desktop, so scores are not comparable with
 - Each step's token usage is recorded again: the agent opens AgentLab's
   tracker around its model calls, so `summary_info.json` has
   `stats.cum_input_tokens` and `stats.cum_output_tokens`.
+- BrowserGym's `task_seed` follows the top-level `seed` instead of a fixed
+  42, so a run has one seed. OpenApps tasks are deterministic and ignore it.
 
 ## [2.0.0] - 2026-10-23
 
