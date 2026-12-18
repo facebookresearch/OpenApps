@@ -192,8 +192,13 @@ SAVE_TASKS = save_place_tasks()
 
 
 def goal_place(goal: str) -> str:
-    """What an agent would type: the place the goal names, e.g. 'Paris, France'."""
-    match = re.search(r"\b(?:save|add|bookmark|like)\s+(.+?)\s+(?:saved\s+)?(?:to|in)\b", goal, re.IGNORECASE)
+    """What an agent would type: the place the goal names, e.g. 'Paris, France'.
+
+    "Find the Colosseum in Rome on the map and save it to ..." names the place
+    before "save it", so the find / look up phrasing is tried first.
+    """
+    match = re.search(r"\b(?:find|look up|search for)\s+(.+?)\s+(?:on the map|and)\b", goal, re.IGNORECASE)
+    match = match or re.search(r"\b(?:save|add|bookmark|like)\s+(.+?)\s+(?:saved\s+)?(?:to|in)\b", goal, re.IGNORECASE)
     assert match, f"cannot find the place in {goal!r}"
     return match.group(1)
 

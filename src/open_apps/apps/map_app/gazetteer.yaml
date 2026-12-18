@@ -4,8 +4,11 @@
 # coordinates the repo already holds for it -- nothing here was fetched:
 #
 # * the save-place targets in config/tasks/ (SavePlaceTask: Paris, Bockelwitz,
-#   the Eiffel Tower), at the task's own latitude/longitude, so a saved result
-#   is scored at distance 0 whatever `tolerance_km` the task sets;
+#   the Eiffel Tower, and default_tasks' Colosseum, Sydney Opera House, Tokyo
+#   and Golden Gate Bridge), at the task's own latitude/longitude, so a saved
+#   result is scored at distance 0 whatever `tolerance_km` the task sets, and
+#   named in English as the task is: Nominatim names a place in its local
+#   language ("Colosseo", "東京都"), which the name match rejects;
 # * the five NYC landmarks of config/apps/maps/content/default.yaml, at the
 #   pack's coordinates, so searching one lands on the pin already saved;
 # * New York itself, at the pack's `init_location`.
@@ -31,6 +34,30 @@
   lat: "51.1991"
   lon: "12.9568"
   aliases: ["Bockelwitz, Germany", "Bockelwitz, Deutschland", "Bockelwitz, Leisnig", "Bockelwitz, Sachsen"]
+
+- display_name: "Colosseum, Piazza del Colosseo, Celio, Roma, Lazio, 00184, Italia"
+  lat: "41.8902"
+  lon: "12.4922"
+  aliases: ["Colosseum, Rome", "Colosseum, Rome, Italy", "Colosseum in Rome", "Roman Colosseum",
+            "Coliseum", "Colosseo", "Kolosseum", "罗马斗兽场", "斗兽场"]
+
+- display_name: "Sydney Opera House, Bennelong Point, Sydney, New South Wales, 2000, Australia"
+  lat: "-33.8568"
+  lon: "151.2153"
+  aliases: ["Sydney Opera House, Sydney", "Sydney Opera House, Australia", "Opera House, Sydney",
+            "Opernhaus Sydney", "悉尼歌剧院"]
+
+- display_name: "Tokyo, Japan"
+  lat: "35.6769"
+  lon: "139.7639"
+  aliases: ["Tokyo, Japan", "Tokio", "Tokio, Japan", "東京", "東京都", "東京都, 日本", "东京", "东京, 日本"]
+
+- display_name: "Golden Gate Bridge, San Francisco, California, United States"
+  lat: "37.8199"
+  lon: "-122.4783"
+  aliases: ["Golden Gate Bridge, San Francisco", "Golden Gate Bridge, San Francisco, CA",
+            "Golden Gate Bridge in San Francisco",
+            "Golden-Gate-Brücke", "金门大桥"]
 
 - display_name: "Statue of Liberty, Liberty Island, Manhattan, New York County, New York, United States"
   lat: "40.6892"

@@ -24,8 +24,9 @@ The search box asks the web app (`/maps/search?q=...`), not Nominatim
 directly. The answer comes from the first of:
 
 1. **The gazetteer**, `src/open_apps/apps/map_app/gazetteer.yaml`: every
-   save-place target in `config/tasks/` (Paris, Bockelwitz, the Eiffel Tower)
-   at the task's own coordinates, the five NYC landmarks of the default pack,
+   save-place target in `config/tasks/` (Paris, Bockelwitz, the Eiffel Tower,
+   the Colosseum, the Sydney Opera House, Tokyo, the Golden Gate Bridge) at
+   the task's own coordinates and with the task's English name, the five NYC landmarks of the default pack,
    and New York. These never touch the network, and saving one scores at
    distance 0 whatever the task's `tolerance_km`.
 2. **The cache**: earlier answers in this web app, keyed by the normalised
