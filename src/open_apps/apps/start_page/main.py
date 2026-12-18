@@ -1163,8 +1163,11 @@ def render_chrome(path: str) -> ChromeParts | None:
         running.append(current)
 
     # On the desktop shell the dock floats over the wallpaper -- except on a
-    # home screen, which already has a dock of its own in that spot.
-    on_shell = current is None and app.config.start_page.get("layout") == "desktop"
+    # home screen, which already has a dock of its own in that spot. The shell
+    # is "/" only: ``current`` is also None on a page that is not in the app
+    # inventory (the UI Library), and floating the dock over one of those left
+    # its last controls under the dock with no padding to scroll them clear.
+    on_shell = path.rstrip("/") == "" and app.config.start_page.get("layout") == "desktop"
     home_screen = (
         app.config.start_page.get("layout") == "desktop"
         and _configured_variant(app.config) == "home_screen"
