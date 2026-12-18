@@ -10,7 +10,8 @@ import shutil
 from typing import Dict
 import json
 from urllib.parse import quote
-from starlette.responses import Response
+from starlette.concurrency import run_in_threadpool
+from starlette.responses import JSONResponse, Response
 from open_apps.apps.start_page.helper import create_logo_header
 from open_apps.frontend import local_hdrs
 from open_apps.i18n import html_lang, language_of, t
@@ -1130,6 +1131,18 @@ LABELS: dict[str, str] = {
     "reveal_in_files_label": "Reveal in Files",
     "welcome_fallback_label": "Welcome! Happy coding everyday!",
     "binary_file_label": "This file isn't text, so the editor can't show it.",
+    "binary_save_label": "This file isn't text, so it can't be saved.",
+    "path_not_found_label": "There is no such file or folder in the workspace.",
+    "outside_workspace_label": "That path is outside the workspace.",
+    "workspace_root_label": "That is the workspace folder itself, not a file or folder in it.",
+    "invalid_name_label": "Names can't be blank or contain control characters or any of # ? % ' \\",
+    "name_taken_label": "That name is already taken.",
+    "is_a_folder_label": "That is a folder, not a file.",
+    "move_into_itself_label": "A folder can't be moved into itself.",
+    "missing_content_label": "Nothing to save: the request had no text.",
+    "missing_new_name_label": "No new name was given.",
+    "file_system_error_label": "The file system refused: {reason}",
+    "delete_not_found_label": "File not found. Are you trying to delete an unsaved file?",
 }
 
 
@@ -1435,6 +1448,75 @@ def _read_text(path: str) -> str | None:
             return f.read()
     except UnicodeDecodeError:
         return None
+
+
+class PathRefused(Exception):
+    """A workspace path the editor won't act on. ``str()`` is the message
+    shown to the user, already in the pack's language."""
+
+
+# Characters a new name may not contain. Control characters aside, each of
+# these breaks the editor's own pages for that file: they are spliced into
+# URLs (`#` starts a fragment, `?` a query, `%` an escape) and into
+# single-quoted JS strings (`'`, `\`), so the file could be created but
+# never opened, saved or renamed again. Existing files keep their names; only
+# a name the editor is asked to create is checked.
+_UNSAFE_NAME_CHARS = frozenset("#?%'\\")
+
+
+def workspace_path(rel: str) -> str:
+    """The absolute path of workspace-relative ``rel``, or ``PathRefused``.
+
+    Contained by ``realpath`` and ``commonpath``. The check it replaces,
+    ``abspath(p).startswith(abspath(current_dir))``, was a string prefix
+    test: ``../codeeditor_evil/x`` passed it, and it followed no symlinks.
+    The workspace folder itself is refused too -- no route has any business
+    saving over, renaming or deleting it, and an empty path used to
+    ``rmtree`` the whole workspace.
+    """
+    if "\x00" in rel:
+        raise PathRefused(L("invalid_name_label"))
+    root = os.path.abspath(current_dir)
+    full = os.path.abspath(os.path.join(root, rel))
+    real_root, real = os.path.realpath(root), os.path.realpath(full)
+    if real == real_root:
+        raise PathRefused(L("workspace_root_label"))
+    if os.path.commonpath([real_root, real]) != real_root:
+        raise PathRefused(L("outside_workspace_label"))
+    return full
+
+
+def check_new_name(rel: str) -> None:
+    """Refuse a name the editor is asked to create, if it couldn't use it.
+
+    Slashes are allowed -- ``sub/new.py`` creates the folder, as the editor
+    always has -- but every part has to be a real name: not blank, not
+    padded out to look like one.
+    """
+    parts = rel.split("/")
+    if (any(not part.strip() for part in parts)
+            or any(ord(c) < 32 or c in _UNSAFE_NAME_CHARS for c in rel)):
+        raise PathRefused(L("invalid_name_label"))
+
+
+def _refusal(error: Exception, status_code: int = 200) -> JSONResponse:
+    """The JSON every editor ``fetch`` handler shows in its error dialog.
+
+    A refusal keeps the 200 the handlers have always answered with; a 400 is
+    for a request that is malformed rather than refused. An ``OSError`` is
+    reduced to its reason: its text names the host's absolute paths.
+    """
+    if isinstance(error, PathRefused):
+        message = str(error)
+    else:
+        reason = (getattr(error, "strerror", None) or getattr(error, "reason", None)
+                  or type(error).__name__)
+        message = L("file_system_error_label", reason=reason)
+    return JSONResponse({"success": False, "error": message}, status_code=status_code)
+
+
+def _is_within(path: str, folder: str) -> bool:
+    return os.path.commonpath([folder, path]) == folder
 
 
 def get_file_tree(path: str) -> Dict:
@@ -1931,15 +2013,35 @@ def index():
 
 @app.get("/codeeditor/{path:path}")
 def get(path: str):
-    # Check if the path is a directory
-    # full_path = os.path.join(current_dir, "files", path)
-    full_path = os.path.join(current_dir, path)
+    try:
+        full_path = workspace_path(path)
+    except PathRefused:
+        return not_found_page()
     if os.path.isdir(full_path):
         # If it's a directory, show the folder view
         return get_folder(path)
     else:
         # If it's a file, show the file editor
         return get_file(path)
+
+def not_found_page():
+    """A 404 that is still the editor: its explorer and its ways out.
+
+    For a path outside the workspace, or one no file can be at (through a
+    file, a NUL byte, a name too long). A path that is merely missing still
+    opens an empty editor: that is how a new ``Untitled-N`` file opens.
+    """
+    main_screen = Div(cls="ce-editor")(
+        editor_header(H2(L("path_not_found_label"), cls="ce-editor-title")),
+        Div(cls="ce-editor-body")(
+            Textarea(L("select_file_prompt_label"), id="editor", cls="ce-code",
+                     disabled="disabled"),
+        ),
+        *editor_footer(),
+    )
+    page = editor_page(create_sidebar(), main_screen, status_bar())
+    return FtResponse(Div(codeeditor_theme(), logo_title_container, page), status_code=404)
+
 
 def get_folder(folder: str):
     """Handle folder view with empty editor"""
@@ -1994,6 +2096,9 @@ def get_file(file: str):
         content = _read_text(file_path)
     except FileNotFoundError:
         content = ""
+    except OSError:
+        # Through a file, a name too long, unreadable: nothing to edit here.
+        return not_found_page()
     # Not text (a PDF moved in from Files): say so, read-only and with no
     # Save button, instead of showing its bytes.
     binary = content is None
@@ -2274,82 +2379,105 @@ def get_file(file: str):
 @app.post("/codeeditor/create_folder/{folder:path}")
 def create_folder(folder: str):
     try:
-        # Prevent creating folders with "Untitled-" prefix
-        folder_name = os.path.basename(folder)
-        # folder_path = os.path.join(current_dir, "files", folder)
-        folder_path = os.path.join(current_dir, folder)
-        # Be cautious! Path traversal attack prevention
-        if not os.path.abspath(folder_path).startswith(os.path.abspath(current_dir)):
-            return {"success": False, "error": "Invalid folder path."}
-        # check whether the name has been occupied by another folder or file
-        if os.path.exists(folder_path):
-            return {"success": False, "error": "Name already occupied."}
-
-        os.makedirs(folder_path, exist_ok=True)
+        check_new_name(folder)
+        folder_path = workspace_path(folder)
+        if os.path.lexists(folder_path):
+            raise PathRefused(L("name_taken_label"))
+        os.makedirs(folder_path)
         return {"success": True}
-    except Exception as e:
-        return {"success": False, "error": str(e)}
+    except (PathRefused, OSError) as e:
+        return _refusal(e)
+
+
+async def _posted_content(req) -> str | None:
+    """The ``content`` a save posted, or None if there is no text to save.
+
+    Checked here rather than taken as a ``content: dict`` parameter, which
+    handed a missing or non-string ``content`` to ``write()`` and showed the
+    user its ``KeyError``. The editor posts JSON; a form post is accepted
+    too, as it always was.
+    """
+    try:
+        if "json" in req.headers.get("content-type", ""):
+            body = await req.json()
+        else:
+            body = await req.form()
+    except ValueError:  # includes JSONDecodeError and UnicodeDecodeError
+        return None
+    content = body.get("content") if hasattr(body, "get") else None
+    return content if isinstance(content, str) else None
+
 
 @app.post("/codeeditor/save/{file:path}")
-def save_file(file: str, content: dict):
+async def save_file(req, file: str):
+    content = await _posted_content(req)
+    if content is None:
+        return _refusal(PathRefused(L("missing_content_label")), status_code=400)
+    # The write goes to the threadpool, as a sync handler's would: a large
+    # file would otherwise stall every other request on the event loop.
+    return await run_in_threadpool(_save, file, content)
+
+
+def _save(file: str, content: str):
     try:
-        # file_path = os.path.join(current_dir, "files", file)
-        file_path = os.path.join(current_dir, file)
-        # Be cautious! Path traversal attack prevention
-        if not os.path.abspath(file_path).startswith(os.path.abspath(current_dir)):
-            return {"success": False, "error": "Invalid file path."}
+        file_path = workspace_path(file)
+        if os.path.isdir(file_path):
+            raise PathRefused(L("is_a_folder_label"))
+        if not os.path.lexists(file_path):
+            check_new_name(file)
         # Never write over a file that isn't text: renaming from the title
         # saves first, and would replace a PDF with the editor's notice.
-        if os.path.isfile(file_path) and _read_text(file_path) is None:
-            return {"success": False, "error": "This file isn't text, so it can't be saved."}
-        # check if the parent directory exists: if not, create it
+        elif _read_text(file_path) is None:
+            raise PathRefused(L("binary_save_label"))
+        # A file deleted since it was opened is written again, as any editor
+        # does; its folder is recreated with it.
         os.makedirs(os.path.dirname(file_path), exist_ok=True)
         with open(file_path, "w") as f:
-            f.write(content["content"])
+            f.write(content)
         return {"success": True}
-    except Exception as e:
-        return {"success": False, "error": str(e)}
+    # ValueError: text the encoding can't hold, such as a lone surrogate.
+    except (PathRefused, OSError, ValueError) as e:
+        return _refusal(e)
 
 
 @app.post("/codeeditor/rename/{old_file:path}")
-def rename_file(old_file: str, new_file: str):
+def rename_file(old_file: str, new_file: str | None = None):
+    # Optional so a missing name is answered in JSON the editor can show,
+    # not FastHTML's plain-text 400.
+    if new_file is None:
+        return _refusal(PathRefused(L("missing_new_name_label")), status_code=400)
     try:
-        # old_path = os.path.join(current_dir, "files", old_file)
-        # new_path = os.path.join(current_dir, "files", new_file)
-        # Be cautious! Path traversal attack prevention
-        old_path = os.path.join(current_dir, old_file)
-        new_path = os.path.join(current_dir, new_file)
-        if not os.path.abspath(old_path).startswith(os.path.abspath(current_dir)):
-            return {"success": False, "error": "Invalid file path."}
-        if not os.path.abspath(new_path).startswith(os.path.abspath(current_dir)):
-            return {"success": False, "error": "Invalid file path."}
-        if os.path.exists(new_path):
-            return {"success": False, "error": "File already exists."}
+        old_path = workspace_path(old_file)
+        check_new_name(new_file)
+        new_path = workspace_path(new_file)
+        if not os.path.lexists(old_path):
+            raise PathRefused(L("path_not_found_label"))
+        # `samefile` lets a case-only rename through on a case-insensitive
+        # disk (macOS), where the new name "exists" as the old file.
+        if os.path.lexists(new_path) and not os.path.samefile(old_path, new_path):
+            raise PathRefused(L("name_taken_label"))
+        if os.path.isdir(old_path) and _is_within(new_path, old_path):
+            raise PathRefused(L("move_into_itself_label"))
         os.makedirs(os.path.dirname(new_path), exist_ok=True)
         shutil.move(old_path, new_path)
         return {"success": True}
-    except Exception as e:
-        return {"success": False, "error": str(e)}
+    except (PathRefused, OSError) as e:
+        return _refusal(e)
 
 
 @app.post("/codeeditor/delete/{file:path}")
 def delete_file(file: str):
     try:
-        # path = os.path.join(current_dir, "files", file)
-        path = os.path.join(current_dir, file)
-        # Be cautious! Path traversal attack prevention
-        if not os.path.abspath(path).startswith(os.path.abspath(current_dir)):
-            return {"success": False, "error": "Invalid file path."}
-        if os.path.isdir(path):
+        path = workspace_path(file)
+        if os.path.isdir(path) and not os.path.islink(path):
             shutil.rmtree(path)
-            # make sure the file exists
-        elif os.path.exists(path):
+        elif os.path.lexists(path):
             os.remove(path)
         else:
-            return {"success": False, "error": "File not found. Are you trying to delete an unsaved file?"}
+            raise PathRefused(L("delete_not_found_label"))
         return {"success": True}
-    except Exception as e:
-        return {"success": False, "error": str(e)}
+    except (PathRefused, OSError) as e:
+        return _refusal(e)
 
 @app.post("/codeeditor/update_config")
 async def update_config(request):
