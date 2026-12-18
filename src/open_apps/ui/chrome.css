@@ -17,7 +17,9 @@
  *    would sit on top of whatever button lives there, and Playwright refuses to
  *    click an element another one covers. The space is padding on <html>, not
  *    <body>: the messenger centres its body as a narrow column, and its padding
- *    is part of that layout.
+ *    is part of that layout. Padding only clears the *end* of a page, so the
+ *    band itself is painted over too (the dock shelf, below): nothing of the
+ *    app is ever drawn where the dock is.
  *
  * 3. No animation at rest. A looping glow would make every screenshot
  *    different; the only motion is the cursor glide and the click ripple, both
@@ -58,6 +60,7 @@ html[data-oa-chrome][data-oa-app="maps"] .container {
 
 /* ---- reset ------------------------------------------------------------- */
 #oa-titlebar,
+#oa-dock-shelf,
 :is(#oa-titlebar, #oa-chrome) :not(svg, svg *, style, script) {
   all: unset;
   box-sizing: border-box;
@@ -223,6 +226,26 @@ html[data-oa-chrome][data-oa-app="maps"] .container {
   border-radius: 50%;
   background: currentColor;
   opacity: 0.7;
+}
+
+/* The shelf: the strip of window the dock stands in, opaque and full width,
+   between the page and the dock. A page that scrolls runs on underneath the
+   dock until its reserved padding comes up; without this, whatever it drew in
+   the band showed around and through the frosted dock, and a click aimed at it
+   opened a dock app instead. Painted in the app's tokens, like the title bar:
+   it is the bottom edge of the window, and the hairline says the page goes on
+   below it. Only where space is reserved -- over the desktop's wallpaper the
+   dock floats, and a maximized window has no dock. It takes clicks on purpose:
+   anything under it is out of sight, so it must be out of reach too. */
+#oa-dock-shelf { display: none; }
+html[data-oa-dock="reserve"]:not([data-oa-maximized]) #oa-dock-shelf {
+  display: block;
+  position: fixed;
+  left: 0; right: 0; bottom: 0;
+  height: var(--oa-dock-space);
+  z-index: 2147482999;  /* under the dock (and the title bar), over the page */
+  background: var(--color-bg, #ffffff);
+  border-top: 1px solid var(--color-border, rgb(0 0 0 / 12%));
 }
 
 /* All-apps panel. Not the Popover API: a popover renders in the top layer,

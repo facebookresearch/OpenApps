@@ -492,6 +492,7 @@ def set_environment(config):
     populate_database(config, message_history_db)
     logo_title_container = create_logo_header(
         app_config=config.start_page.apps.messages,
+        apps_config=config,
         base_url="/messages",
         current_file_path=__file__
     )
@@ -1079,6 +1080,39 @@ _LAYOUT_STYLES = Style("""
         background: color-mix(in srgb, var(--color-fg) 6%, var(--color-bg)) !important;
     }
 
+    /* ---------- Page column ----------
+       A thread (and the split window) is a frame with the composer at its
+       foot, so it has to fit in the window: the page is one column exactly
+       the window's height -- less the title bar, the dock's reserved space
+       and the body's padding -- with the header on top and the frame taking
+       what is left, up to the 80vh it always had. A fixed 80vh ignored the chrome: at 1280x800
+       the page ran 40px past the window and the message input sat under the
+       dock, where a click on it opened a dock app instead. Flex rather than a
+       calc of the header's height, so a theme's larger type cannot push the
+       composer back under. */
+    .msg-page.is-framed {
+        display: flex;
+        flex-direction: column;
+        /* 2rem: the body's own `p-4`, top and bottom. It is a Tailwind
+           utility, so it only applies where the Tailwind CDN loads; without
+           it the page just ends 2rem short of the dock. */
+        height: calc(100vh - var(--oa-titlebar-h, 0px) - var(--oa-dock-space, 0px) - 2rem);
+        /* A margin under the frame, so its rounded foot clears the window
+           edge instead of sitting flush on it. */
+        padding-bottom: var(--space);
+        box-sizing: border-box;
+    }
+    .msg-page.is-framed > * { flex: none; }
+    .msg-page.is-framed > main.msg-thread,
+    .msg-page.is-framed > .messenger-split,
+    .msg-page.is-framed > main.msg-split-main {
+        flex: 0 1 80vh;
+        min-height: 0;
+        height: auto;
+    }
+    .msg-page.is-framed > main.msg-split-main { display: flex; flex-direction: column; }
+    .msg-page.is-framed > main.msg-split-main > .messenger-split { flex: 1 1 auto; min-height: 0; height: auto; }
+
     /* ---------- Thread frame ---------- */
     main.msg-thread {
         display: flex;
@@ -1657,14 +1691,16 @@ def index():
             )
         )
 
-    # The active layout is a class on <body> (see `set_environment`), so no
-    # wrapper class is needed here.
+    # The active layout is a class on <body> (see `set_environment`). The
+    # wrapper's class only says whether the page is a framed window that has
+    # to fit above the dock (see `.msg-page.is-framed`).
     return Div(
         messenger_theme(),
         i18n_script(),
         _LAYOUT_STYLES,
         logo_title_container,
         page,
+        cls="msg-page" + (" is-framed" if current_layout() == "split_inbox" else ""),
     )
 
 def _legacy_thread_key(name):
@@ -1792,6 +1828,13 @@ def index(key: str):
             hx_swap="beforeend",
             hx_trigger="submit",
             _="on submit halt",
+            # Send on a blank field does nothing, as in every messenger: no
+            # request, and any stray whitespace is cleared. The route ignores
+            # blank messages too; this only spares the round trip.
+            hx_on__before_request=(
+                "if (!this.elements.msg.value.trim()) {"
+                " event.preventDefault(); this.elements.msg.value = ''; }"
+            ),
         )(
             Group(
                 ChatInput(),
@@ -1837,6 +1880,7 @@ def index(key: str):
         _LAYOUT_STYLES,
         logo_title_container,
         body,
+        cls="msg-page is-framed",
     )
 
 
@@ -1865,6 +1909,14 @@ _CLOSE_PREVIOUS_RUN_END = Script("""
 # Handle the form submission
 @app.post("/messages/send")
 def send(msg: str, interlocutor: str, messages: list[str] = None):
+    # A blank message is not a message: ignore it before anything is stored.
+    # Without this, Send on an empty (or whitespace-only) field wrote an empty
+    # message and then the auto-reply to it -- two spurious changes to the
+    # state a task is scored on. Guarded here, not only in the composer,
+    # because agents and scripts POST to this route directly. The input comes
+    # back cleared, as after a real send, and the transcript gets nothing.
+    if not msg.strip():
+        return ChatInput()
     if not messages:
         messages = []
     messages.append(msg.rstrip())

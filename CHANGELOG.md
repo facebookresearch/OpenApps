@@ -110,6 +110,9 @@ Contacts is pinned to every task's desktop, so scores are not comparable with
   each checked winnable, and not already won by doing nothing, under every
   language the `each_axis` variations select. With `variations=each_axis`
   that is 1,188 runs per agent.
+- `agent.reasoning_effort`: sent as the request's `reasoning_effort`. OpenAI
+  and Azure read it directly; vLLM passes it to the model's chat template.
+  Unset, the request leaves it out.
 
 ### Changed
 
@@ -200,6 +203,17 @@ Contacts is pinned to every task's desktop, so scores are not comparable with
 - `save_screenshots.py` exits 1 only on a mismatch. A capture with no
   reference is listed as saved but not compared, instead of failing every
   run on 23 missing references.
+- Each step's token usage is recorded again: the agent opens AgentLab's
+  tracker around its model calls, so `summary_info.json` has
+  `stats.cum_input_tokens` and `stats.cum_output_tokens`.
+- App header logos follow the theme's icon set, as the dock does: greyscale
+  under `mono`.
+- `material` theme: accent teal 700 and muted grey 700, so link and label text
+  clears 4.5:1 (the stock teal was 1.8:1 on white).
+- Files bin: its columns fit their content, so German's "Wiederherstellen" is
+  no longer clipped.
+- BrowserGym's `task_seed` follows the top-level `seed` instead of a fixed
+  42, so a run has one seed. OpenApps tasks are deterministic and ignore it.
 
 ## [2.0.0] - 2026-10-23
 

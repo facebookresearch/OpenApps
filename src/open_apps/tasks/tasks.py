@@ -465,6 +465,14 @@ class AppStateComparison:
         self.state1 = self.preprocess(self.raw_state1)
         self.state2 = self.preprocess(self.raw_state2)
 
+    # Apps never compared; see ``preprocess``.
+    UNCOMPARED_APPS = ("codeeditor", "ui_library")
+
+    @classmethod
+    def compares(cls, key: str) -> bool:
+        """Whether ``preprocess`` keeps the state key ``key``."""
+        return not key.startswith("_") and key not in cls.UNCOMPARED_APPS
+
     def preprocess(self, state: dict) -> dict:
         # Drop keys we never compare *before* deep-copying: underscore-prefixed
         # env metadata (e.g. ``_url``), the (potentially large) code-editor
@@ -478,11 +486,7 @@ class AppStateComparison:
         # fail an otherwise-correct episode. A task that actually targets the
         # gallery reads ``/uilibrary_all`` directly, the same way
         # ``EditFileTask`` reads ``/codeeditor_all``.
-        state = {
-            k: v
-            for k, v in state.items()
-            if not k.startswith("_") and k not in ("codeeditor", "ui_library")
-        }
+        state = {k: v for k, v in state.items() if self.compares(k)}
         # Deep copy so normalization never mutates the caller's state. The
         # helpers below rewrite nested lists/dicts (dropping ids, flattening
         # messenger tuples, truncating replies), which a shallow copy would
@@ -2580,7 +2584,13 @@ class AbstentionTask(Task):
             current_state = OmegaConf.to_container(current_state, resolve=True)
         # safe_get_json returns [] when a probe fails. Treat an app that was
         # populated but now reads empty as "unknown", not as a (terminal) act.
-        if any(initial_state.get(app) and current_state.get(app) == [] for app in initial_state):
+        # Only apps the comparison reads count: a failed probe of the code
+        # editor or the UI library must not hide a change to another app.
+        if any(
+            initial_state.get(app) and current_state.get(app) == []
+            for app in initial_state
+            if AppStateComparison.compares(app)
+        ):
             return False
         return not AppStateComparison(initial_state, current_state).compare()
 

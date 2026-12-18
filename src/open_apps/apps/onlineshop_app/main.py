@@ -37,17 +37,20 @@ time for the seeded history. The receipt is rendered from the order row alone
 -- no clock -- so a seeded receipt is byte-identical on every launch, and the
 Orders page serves the same bytes from the same row.
 """
+import functools
 import json
 import re
+import threading
 import unicodedata
 import uuid
 from dataclasses import dataclass
 from datetime import datetime
-from urllib.parse import quote, urlencode
+from urllib.parse import quote
 
 from fasthtml.common import *
 # Svg/Rect/Text are not re-exported by fasthtml.common.
 from fasthtml.svg import Circle, G, Path, Rect, Svg
+from starlette.concurrency import run_in_threadpool
 
 from open_apps import files_store
 from open_apps import i18n
@@ -129,6 +132,38 @@ products = None
 cart_items = None
 orders = None
 order_items = None
+
+# One SQLite connection, so one request at a time.
+#
+# `db` is a single APSW connection shared by every request, and the server
+# runs sync handlers in a threadpool. Two requests touching it at once failed
+# with APSW's `ThreadingViolationError` -- a 500 on a page, or on the
+# `/onlineshop_all` probe the reward is read from -- and a checkout's writes
+# (charge, order, its lines, the cart rows it consumes, the receipt) could
+# interleave with a state read or with a second checkout, so a probe saw an
+# order before its lines and a double-submitted form bought the cart twice.
+#
+# A lock rather than a connection per request: the shop has one shopper and
+# millisecond queries, so serialising costs nothing measurable, while separate
+# connections would still need the read-modify-write paths (merging a cart
+# line, checking out) made atomic by hand -- and a checkout also writes the
+# bank's database and the Files store, which no SQLite transaction here spans.
+# Reentrant so a handler can call helpers that take it too; `set_environment`
+# takes it so a reset never re-seeds under a request in flight.
+_db_lock = threading.RLock()
+
+
+def _serialized(handler):
+    """Run a sync route handler holding :data:`_db_lock`.
+
+    Everything a handler reads is fetched while it builds its FT tree, before
+    it returns, so the rendering FastHTML does afterwards needs no lock.
+    """
+    @functools.wraps(handler)
+    def locked(*args, **kwargs):
+        with _db_lock:
+            return handler(*args, **kwargs)
+    return locked
 
 
 # Static, theme-agnostic component styles. All colors/fonts are design tokens
@@ -1104,6 +1139,11 @@ def seed_receipts():
 
 def set_environment(config):
     """Create the tables and re-seed them from the Hydra config."""
+    with _db_lock:
+        _set_environment(config)
+
+
+def _set_environment(config):
     global app, logo_title_container
     global db, products, cart_items, orders, order_items
 
@@ -1133,6 +1173,7 @@ def set_environment(config):
 
     logo_title_container = create_logo_header(
         app_config=config.start_page.apps.onlineshop,
+        apps_config=config,
         base_url="/onlineshop",
         current_file_path=__file__,
     )
@@ -1774,6 +1815,7 @@ def _results_label(count: int) -> str:
 # --------------------------------------------------------------------------
 
 @rt("/onlineshop")
+@_serialized
 def get():
     cfg = _cfg()
     promo = str(getattr(cfg, "promotional_message", "") or "").strip()
@@ -1799,6 +1841,7 @@ def post(search_query: str = ""):
 # `path` rather than the default `str` convertor, so a decoded `/` inside the
 # keywords stays part of them instead of failing to route.
 @rt("/onlineshop/search/{keywords:path}/{page}")
+@_serialized
 def get(keywords: str, page: int):
     terms = keywords.replace(",", " ")
     matched = search_products("" if keywords == "all" else terms)
@@ -1814,6 +1857,7 @@ def get(keywords: str, page: int):
 
 
 @rt("/onlineshop/category/{slug}/{page}")
+@_serialized
 def get(slug: str, page: int):
     label = _categories().get(slug, slug)
     matched = [p for p in products() if p.category == slug]
@@ -1827,6 +1871,7 @@ def get(slug: str, page: int):
 
 
 @rt("/onlineshop/item/{sku}")
+@_serialized
 def get(sku: str, keywords: str = ""):
     product = _row(products, sku)
     if product is None:
@@ -1923,9 +1968,6 @@ def _find_cart_line(sku: str, options_key: str):
 @rt("/onlineshop/cart/add/{sku}")
 async def post(req, sku: str):
     """Add to cart. Options arrive as `option_<name>` fields from the item form."""
-    if _row(products, sku) is None:
-        return RedirectResponse(url="/onlineshop", status_code=303)
-
     form = await req.form()
     chosen = {
         key[len("option_"):]: value
@@ -1936,7 +1978,23 @@ async def post(req, sku: str):
         quantity = max(1, int(form.get("quantity", 1)))
     except (TypeError, ValueError):
         quantity = 1
+    # Async for the dynamic option fields, but the database work goes to the
+    # threadpool like any sync handler's: waiting on `_db_lock` here would
+    # block the event loop.
+    added = await run_in_threadpool(_add_to_cart, sku, chosen, quantity)
+    return RedirectResponse(url="/onlineshop/cart" if added else "/onlineshop",
+                            status_code=303)
 
+
+@_serialized
+def _add_to_cart(sku: str, chosen: dict, quantity: int) -> bool:
+    """Add a line, or merge into the matching one. False for an unknown sku.
+
+    Look-up and write under one hold of the lock: two adds of the same
+    product used to both miss the line and insert two.
+    """
+    if _row(products, sku) is None:
+        return False
     options_key = _options_key(_validated_options(sku, chosen))
     existing = _find_cart_line(sku, options_key)
     if existing is not None:
@@ -1946,7 +2004,7 @@ async def post(req, sku: str):
         cart_items.insert(
             CartItem(id=None, sku=sku, options=options_key, quantity=quantity, selected=True)
         )
-    return RedirectResponse(url="/onlineshop/cart", status_code=303)
+    return True
 
 
 def option_chips(options_key: str):
@@ -2014,6 +2072,7 @@ def cart_line(row):
 
 
 @rt("/onlineshop/cart")
+@_serialized
 def get():
     rows = _cart_rows()
     if not rows:
@@ -2056,12 +2115,14 @@ def get():
 
 
 @rt("/onlineshop/cart/remove/{item_id}")
+@_serialized
 def post(item_id: int):
     cart_items.delete(item_id)
     return RedirectResponse(url="/onlineshop/cart", status_code=303)
 
 
 @rt("/onlineshop/cart/quantity/{item_id}")
+@_serialized
 def post(item_id: int, quantity: int = 1):
     row = _row(cart_items, item_id)
     if row is not None:
@@ -2074,6 +2135,7 @@ def post(item_id: int, quantity: int = 1):
 
 
 @rt("/onlineshop/cart/toggle/{item_id}")
+@_serialized
 def post(item_id: int):
     row = _row(cart_items, item_id)
     if row is not None:
@@ -2133,14 +2195,14 @@ def _bank():
     return openbanking if openbanking.accounts is not None else None
 
 
-def _checkout_error(message: str):
-    return RedirectResponse(
-        url=f"/onlineshop/checkout?{urlencode({'error': message})}", status_code=303
-    )
+def _checkout_page(error: str = "", values: dict | None = None):
+    """The checkout form, optionally with an error and the shopper's entries.
 
-
-@rt("/onlineshop/checkout")
-def get(error: str = ""):
+    A refused checkout renders this directly instead of redirecting to the
+    blank form: the redirect cleared everything already typed, so correcting
+    one wrong digit meant re-entering the address too.
+    """
+    values = values or {}
     selected = [row for row in _cart_rows() if row.selected]
     if not selected:
         return page_shell(
@@ -2168,7 +2230,7 @@ def get(error: str = ""):
                 cls="option-group"),
             Div(Label(L("card_expiry_label", "Expiry (MM/YY)"), _for="card_expiry"),
                 Input(id="card_expiry", name="card_expiry", required=True,
-                      autocomplete="off",
+                      autocomplete="off", value=values.get("card_expiry", ""),
                       placeholder=L("card_expiry_placeholder_label", "MM/YY")),
                 cls="option-group"),
             Div(Label(L("card_cvv_label", "CVV"), _for="card_cvv"),
@@ -2177,7 +2239,7 @@ def get(error: str = ""):
                 cls="option-group"),
             Div(Label(L("card_name_label", "Name on Card"), _for="card_name"),
                 Input(id="card_name", name="card_name", required=True,
-                      autocomplete="off"),
+                      autocomplete="off", value=values.get("card_name", "")),
                 cls="option-group"),
         )
 
@@ -2191,10 +2253,13 @@ def get(error: str = ""):
                     H2(L("shipping_heading_label", "Shipping address")),
                     Div(Label(L("full_name_label", "Full Name"), _for="name"),
                         Input(id="name", name="name", required=True,
-                              autocomplete="name"), cls="option-group"),
+                              autocomplete="name", value=values.get("name", "")),
+                        cls="option-group"),
                     Div(Label(L("shipping_address_label", "Shipping Address"), _for="address"),
                         Input(id="address", name="address", required=True,
-                              autocomplete="street-address"), cls="option-group"),
+                              autocomplete="street-address",
+                              value=values.get("address", "")),
+                        cls="option-group"),
                     card_fields,
                     Button(L("place_order_label", "Place Order"),
                            cls="btn btn-primary btn-lg", type="submit"),
@@ -2221,6 +2286,13 @@ def get(error: str = ""):
 
 
 @rt("/onlineshop/checkout")
+@_serialized
+def get(error: str = ""):
+    return _checkout_page(error)
+
+
+@rt("/onlineshop/checkout")
+@_serialized
 def post(
     name: str = "",
     address: str = "",
@@ -2229,6 +2301,18 @@ def post(
     card_cvv: str = "",
     card_name: str = "",
 ):
+    def _checkout_error(message: str):
+        # Typed back into the form: everything but the card number and CVV.
+        # A payment page never re-displays a full card number or a security
+        # code (PCI DSS keeps the CVV from outliving the authorization at all),
+        # and this page ends up in an agent's screenshots and observations.
+        # The expiry and the name on the card are not secret on their own and
+        # are often the field that was mistyped, so they stay.
+        return _checkout_page(message, {
+            "name": name, "address": address,
+            "card_expiry": card_expiry, "card_name": card_name,
+        })
+
     selected = [row for row in _cart_rows() if row.selected]
     if not selected:
         return RedirectResponse(url="/onlineshop/cart", status_code=303)
@@ -2284,30 +2368,34 @@ def post(
             return _checkout_error(result.message)
         card_last4 = result.card_last4
 
-    orders.insert(
-        Order(
-            order_id=order_id,
-            name=name,
-            address=address,
-            date=_order_timestamp(),
-            status=NEW_ORDER_STATUS,
-            total=total,
-            card_last4=card_last4,
-        )
-    )
-    for row in selected:
-        product = _row(products, row.sku)
-        order_items.insert(
-            OrderItem(
-                id=None,
+    # One transaction: the order, its lines and the cart rows they came from
+    # land together or not at all, so a failure partway never leaves an order
+    # without its lines or units both in the cart and in an order.
+    with db.conn:
+        orders.insert(
+            Order(
                 order_id=order_id,
-                sku=row.sku,
-                options=row.options,
-                quantity=row.quantity,
-                unit_price=product.price if product else 0.0,
+                name=name,
+                address=address,
+                date=_order_timestamp(),
+                status=NEW_ORDER_STATUS,
+                total=total,
+                card_last4=card_last4,
             )
         )
-        cart_items.delete(row.id)
+        for row in selected:
+            product = _row(products, row.sku)
+            order_items.insert(
+                OrderItem(
+                    id=None,
+                    order_id=order_id,
+                    sku=row.sku,
+                    options=row.options,
+                    quantity=row.quantity,
+                    unit_price=product.price if product else 0.0,
+                )
+            )
+            cart_items.delete(row.id)
     write_receipt(_row(orders, order_id))
     return RedirectResponse(url="/onlineshop/orders", status_code=303)
 
@@ -2394,6 +2482,7 @@ def order_card(order):
 
 
 @rt("/onlineshop/orders")
+@_serialized
 def get():
     all_orders = list(orders())
     if not all_orders:
@@ -2413,6 +2502,7 @@ def get():
 
 
 @rt("/onlineshop/orders/{order_id}/receipt")
+@_serialized
 def get(order_id: str):
     """The receipt PDF, inline, for a new tab -- rendered from the order, so
     it opens even if the copy in Files was moved or deleted."""
@@ -2431,6 +2521,7 @@ def get(order_id: str):
 # --------------------------------------------------------------------------
 
 @app.get("/onlineshop_all")
+@_serialized
 def get_all(include_catalog: bool = False):
     """Cart and order history as plain JSON. Used for rewards.
 

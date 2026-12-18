@@ -60,8 +60,11 @@ styles = Style("""
         color: var(--color-fg);
         max-width: 1280px;
         margin: 0 auto;
-        padding: calc(var(--space) * 2) calc(var(--space) * 3)
-                 calc(var(--space) * 2 + var(--oa-dock-space, 0px));
+        /* No dock space at the foot: the chrome pads <html> by it already,
+           and the window's height below subtracts it, so adding it here as
+           well ran the page that much past the window -- with the window's
+           last rows under the dock. */
+        padding: calc(var(--space) * 2) calc(var(--space) * 3);
     }
     .fs-root a { text-decoration: none; color: inherit; }
     /* Pico gives canvases `overflow: visible`, which Chromium warns about on
@@ -341,6 +344,11 @@ styles = Style("""
     .fs-days { font-variant-numeric: tabular-nums; }
     .fs-days.is-soon { color: var(--color-danger); font-weight: 600; }
     .fs-row-actions { display: flex; justify-content: flex-end; gap: calc(var(--space) * 0.5); }
+    /* The bin has no column widths to resize, and an even split clipped its
+       actions ("Wiederherstellen" in German). Its columns fit their content;
+       the name takes what is left and truncates (max-width: 0 lets it). */
+    .fs-table.is-trash { table-layout: auto; }
+    .fs-table.is-trash td:first-child { width: 100%; max-width: 0; }
 
     /* Dialogs. */
     .fs-dialog article { width: min(28rem, 92vw); }
@@ -380,6 +388,12 @@ styles = Style("""
     /* The viewer fills the window, so the page around it must not scroll too:
        one scrollbar, inside the document, like Preview. */
     html:has(.fs-root:not(.is-phone) .fs-viewer) { overflow: hidden; }
+    /* The one page where app content does run on under the dock, so the
+       chrome's dock shelf -- which elsewhere hides that band -- stands down.
+       Only document pixels pass under it, and both scrolling columns pad
+       their ends by the dock's height, so the last page and the last
+       thumbnail still scroll clear of it. */
+    html:has(.fs-root:not(.is-phone) .fs-viewer) #oa-dock-shelf { display: none; }
     .fs-viewer.is-plain { grid-template-columns: minmax(0, 1fr); grid-template-areas: "bar" "pages"; }
     .fs-viewer-bar {
         grid-area: bar;
@@ -406,6 +420,7 @@ styles = Style("""
         grid-area: thumbs; overflow-y: auto;
         display: flex; flex-direction: column; align-items: center; gap: calc(var(--space) * 1.5);
         margin: 0; padding: calc(var(--space) * 1.5) var(--space);
+        padding-bottom: calc(var(--space) * 1.5 + var(--oa-dock-space, 0px));
         list-style: none;
         border-right: 1px solid var(--color-border);
     }
@@ -520,7 +535,7 @@ styles = Style("""
     }
 
     /* Phone: one pane, full-width rows. */
-    .fs-root.is-phone { padding: var(--space) var(--space) calc(var(--space) + var(--oa-dock-space, 0px)); }
+    .fs-root.is-phone { padding: var(--space); }
     .fs-root.is-phone .fs-window { grid-template-columns: minmax(0, 1fr); grid-template-areas: "bar" "main"; height: auto; min-height: 0; border-radius: var(--radius); }
     .fs-root.is-phone .fs-search input[type="search"] { width: 100%; }
     .fs-root.is-phone .fs-search { flex: 1 1 100%; order: 3; }

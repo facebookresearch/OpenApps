@@ -11,6 +11,7 @@ task, and agent.
 """
 
 import contextlib
+import json
 import os
 import random
 import re
@@ -607,6 +608,27 @@ class AgentLauncher(OpenAppsLauncher):
         print(f"Could not find a free name for the recording in {target_dir}")
         return None
 
+    def _record_geocoder_stats(self, exp_dir: Path) -> dict | None:
+        """Save how the maps app answered this episode's place searches.
+
+        Read from the web app's unscored `/maps/geocoder_stats` (gazetteer and
+        cache hits, network answers, empty results, failures after retries)
+        into `<exp_dir>/geocoder_stats.json`, next to `summary_info.json`.
+        Without it, a save-place episode the geocoder failed scores exactly
+        like one the agent fumbled. `None` when the maps app is not served
+        or does not answer; the episode's result never depends on this.
+        """
+        url = self.web_app_url + "/maps/geocoder_stats"
+        try:
+            with urllib.request.urlopen(url, timeout=5) as response:
+                stats = json.loads(response.read().decode("utf-8"))
+        except (OSError, ValueError) as e:
+            print(f"No geocoder stats from {url}: {e}")
+            return None
+        (Path(exp_dir) / "geocoder_stats.json").write_text(json.dumps(stats, indent=2))
+        print(f"geocoder_stats: {stats}")
+        return stats
+
     def launch_agent(self):
         """Launches the agent to perform the task in the OpenApps environment."""
         self.agent_args = hydra.utils.instantiate(self.config.agent)
@@ -632,9 +654,14 @@ class AgentLauncher(OpenAppsLauncher):
             print(f"{key}: {val}")
 
         recording = self._save_recording(exp_args.exp_dir, exp_record)
+        geocoder_stats = self._record_geocoder_stats(exp_args.exp_dir)
 
         if self.config.use_wandb:
             self._log_agent_results_to_wandb(exp_record, exp_result)
+            # `geocoder/failed > 0` on a failed map episode marks the service,
+            # not the agent, as a suspect.
+            for outcome, count in (geocoder_stats or {}).items():
+                wandb.run.summary[f"geocoder/{outcome}"] = count
             if recording is not None:
                 wandb.log({"episode_video": wandb.Video(str(recording), format="webm")})
                 wandb.run.summary["video_path"] = str(recording)

@@ -348,6 +348,52 @@ class TestCheckout:
             assert message in response.text
             assert "declined" not in response.text.lower()
 
+    @pytest.mark.parametrize("field,bad_value,message", [
+        ("card_cvv", "999", "declined"),
+        ("card_expiry", "soon", "MM/YY"),
+        ("card_expiry", "07/26", "has passed"),
+    ])
+    def test_a_refused_checkout_keeps_what_was_typed(
+        self, client, field, bad_value, message
+    ):
+        """A refused payment re-renders the form with the shopper's entries.
+
+        It used to redirect to an empty form, so fixing one wrong digit meant
+        retyping the whole address -- and an agent that didn't notice its
+        fields had been cleared placed the retry with no address at all. The
+        card number and CVV are the exception: they are never echoed back
+        into the page (see the checkout `post`).
+        """
+        typed = {"name": "Dana Reed", "address": "9 Mill Lane", **GOOD_CARD,
+                 field: bad_value}
+        response = client.post("/onlineshop/checkout", data=typed,
+                               follow_redirects=False)
+        assert response.status_code == 200
+        body = html.unescape(response.text)
+        assert message in body
+
+        def value_of(name):
+            tag = re.search(rf'<input[^>]*name="{name}"[^>]*>', response.text)
+            assert tag, name
+            value = re.search(r'value="([^"]*)"', tag.group(0))
+            return html.unescape(value.group(1)) if value else ""
+
+        assert value_of("name") == "Dana Reed"
+        assert value_of("address") == "9 Mill Lane"
+        assert value_of("card_name") == typed["card_name"]
+        assert value_of("card_expiry") == typed["card_expiry"]
+        assert value_of("card_number") == ""
+        assert value_of("card_cvv") == ""
+        assert GOOD_CARD["card_number"] not in response.text
+        assert typed["card_cvv"] not in re.findall(r'value="([^"]*)"', response.text)
+
+    def test_a_refused_checkout_escapes_what_it_echoes(self, client):
+        response = client.post("/onlineshop/checkout", data={
+            "name": '"><script>alert(1)</script>', "address": "B",
+            **GOOD_CARD, "card_cvv": "000",
+        })
+        assert "<script>alert(1)</script>" not in response.text
+
     def test_a_decline_does_not_touch_the_card(self, client):
         headroom_before = bank.get_account(CARD_ACCOUNT_ID).available_credit
         client.post("/onlineshop/checkout",
