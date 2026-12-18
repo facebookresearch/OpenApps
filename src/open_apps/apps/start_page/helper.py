@@ -11,6 +11,7 @@ from pathlib import Path
 
 from open_apps.frontend import local_hdrs
 from open_apps.i18n import ENGLISH, t
+from open_apps.theme import theme_asset
 from open_apps.ui.brand import Wordmark
 
 # src/proficiency_playground/playground_server
@@ -743,24 +744,33 @@ def footer(language=ENGLISH):
     links = A(t("main_page", language), href="/")
     return Footer(Div(links, cls="inner"), cls="wrapper style1 align-center")
 
-def create_logo_header(app_config, base_url: str, current_file_path: str):
+def create_logo_header(app_config, base_url: str, current_file_path: str, apps_config=None):
     """
     Creates a reusable, clickable logo and title header component.
 
     :param app_config: The configuration object for the specific app (e.g., config.start_page.apps.codeeditor).
     :param base_url: The base URL for the link (e.g., '/codeeditor').
     :param current_file_path: The path of the calling script (__file__).
+    :param apps_config: The ``config.apps`` node. With it, the logo follows the
+        theme's ``icon_set`` as the dock does (the greyscale icon under ``mono``);
+        without it, the color icon.
     :return: A fasthtml component (A tag).
     """
     current_dir = os.path.dirname(os.path.abspath(current_file_path))
     parent_dir = os.path.dirname(current_dir)
 
-    file_path = os.path.join(parent_dir, app_config.icon.lstrip('/'))
+    icon = app_config.icon
+    if (
+        apps_config is not None
+        and app_config.get("bw_icon")
+        and theme_asset(apps_config, "start_page", "icon_set", "color") == "bw"
+    ):
+        icon = app_config.bw_icon
+    file_path = os.path.join(parent_dir, icon.lstrip('/'))
 
     logo = ""
     if os.path.exists(file_path):
-        # logo = Img(src=app_config.icon, cls="h-10 mr-3")
-        logo = Img(src=app_config.icon, style="height: 2.5rem; margin-right: 0.75rem;")
+        logo = Img(src=icon, style="height: 2.5rem; margin-right: 0.75rem;")
     else:
         logger.error(f"Logo file not found at: {file_path}")
 

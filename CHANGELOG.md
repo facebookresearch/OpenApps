@@ -183,6 +183,12 @@ Contacts is pinned to every task's desktop, so scores are not comparable with
 - `save_screenshots.py` exits 1 only on a mismatch. A capture with no
   reference is listed as saved but not compared, instead of failing every
   run on 23 missing references.
+- App header logos follow the theme's icon set, as the dock does: greyscale
+  under `mono`.
+- `material` theme: accent teal 700 and muted grey 700, so link and label text
+  clears 4.5:1 (the stock teal was 1.8:1 on white).
+- Files bin: its columns fit their content, so German's "Wiederherstellen" is
+  no longer clipped.
 - BrowserGym's `task_seed` follows the top-level `seed` instead of a fixed
   42, so a run has one seed. OpenApps tasks are deterministic and ignore it.
 
