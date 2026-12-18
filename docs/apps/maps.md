@@ -1,7 +1,7 @@
 # Maps
 
 The map app ("OpenMaps" on the start page) is a Leaflet map with a side panel:
-place search (OpenStreetMap's Nominatim), the address and coordinates of
+place search (see [Search](#search)), the address and coordinates of
 whatever you click, and a list of saved places. Saving and removing saved
 places is the state tasks score. It is on by default:
 
@@ -10,12 +10,49 @@ uv run launch.py            # then open http://localhost:<port>/maps
 ```
 
 **The map needs network.** Leaflet, Font Awesome and the marker plugin load
-from unpkg / cdnjs, the tiles from the tile servers, and search and
-reverse-geocoding call `nominatim.openstreetmap.org` from the browser. On a
-node without egress the panel and the saved-places list still render (the
-list is read from `/maps/landmarks`), but the map area stays blank and search
-returns nothing. Route planning (`allow_planning`) is a placeholder: the
-button calls an OpenTripPlanner server that is not started.
+from unpkg / cdnjs, the tiles from the tile servers, and reverse-geocoding
+(the address of a clicked point) calls `nominatim.openstreetmap.org` from the
+browser. On a node without egress the panel and the saved-places list still
+render (the list is read from `/maps/landmarks`), but the map area stays
+blank and the page script, which needs Leaflet, does not run. Route planning
+(`allow_planning`) is a placeholder: the button calls an OpenTripPlanner
+server that is not started.
+
+## Search
+
+The search box asks the web app (`/maps/search?q=...`), not Nominatim
+directly. The answer comes from the first of:
+
+1. **The gazetteer**, `src/open_apps/apps/map_app/gazetteer.yaml`: every
+   save-place target in `config/tasks/` (Paris, Bockelwitz, the Eiffel Tower,
+   the Colosseum, the Sydney Opera House, Tokyo, the Golden Gate Bridge) at
+   the task's own coordinates and with the task's English name, the five NYC landmarks of the default pack,
+   and New York. These never touch the network, and saving one scores at
+   distance 0 whatever the task's `tolerance_km`.
+2. **The cache**: earlier answers in this web app, keyed by the normalised
+   query (case, accents, punctuation and a leading "the" ignored, but not a
+   number's sign or decimal point: "51.5, -0.1276" and "51.5, 0.1276" are
+   different queries). Empty answers are cached; failures never are.
+3. **Nominatim**, with a descriptive User-Agent, at most one request per
+   second, a 2 s timeout per attempt, and up to three attempts with backoff
+   on timeouts, connection errors, 5xx and 429. A search gives up after about
+   6 s, because the agent's step waits on it.
+
+Neither failure is silent: an empty answer shows *No results for "..."*, and
+a failure shows *Search is unavailable right now. Please try again.* (both
+translated by the German and Mandarin packs). To add a place to the
+gazetteer, give it the coordinates the task scores against; the save-place
+tasks are checked against it in `tests/test_maps_search.py`.
+
+**Telling a geocoder failure from an agent failure.** `/maps/geocoder_stats`
+counts this episode's searches by how they were answered: `gazetteer_hit`,
+`cache_hit`, `network_ok`, `empty`, `failed` (out of attempts or time), plus
+`retries`. Each failure is also logged to the job's `webapp.log` as
+`[maps] geocoder failed for ...`. The counts reset with the apps and are not
+part of the state, so no task scores them. After each episode the launcher
+saves them as `geocoder_stats.json` next to `summary_info.json`, and with
+`use_wandb=True` as `geocoder/<outcome>` in the run summary: a failed map
+episode with `geocoder/failed > 0` is the service's as much as the agent's.
 
 ## Varying the map
 
@@ -106,7 +143,8 @@ script, so result messages, aria labels and route details are translated too.
 
 Place names are data, not UI: the five default landmarks keep their English
 names in every pack, because tasks such as `remove_times_square_from_favorites`
-address them by name. Search results are named by Nominatim.
+address them by name. Search results are named by Nominatim (in the browser's
+language) or, for the places in the gazetteer, in English.
 
 ## Tasks
 
@@ -116,8 +154,9 @@ address them by name. Search results are named by Nominatim.
 | `remove_times_square_from_favorites` | Delete a saved place with its × button | The place gone, nothing else changed (`RemoveLandmarkTask`) |
 | `navigate_from_map_to_todo`, `navigate_from_map_to_calendar`, `navigate_from_todo_to_map` | Leave through Return to List of Apps and open another app | The page URL (`NavigateToAppTask`) |
 
-The save tasks need Nominatim, so they are unwinnable on a node without
-egress. Run one with the do-nothing agent to check the plumbing:
+The save tasks' places are in the search gazetteer, so a slow or failing
+Nominatim no longer costs them (the page itself still needs the CDN, above).
+Run one with the do-nothing agent to check the plumbing:
 
 ```bash
 uv run launch_agent.py agent=dummy task_name=remove_times_square_from_favorites

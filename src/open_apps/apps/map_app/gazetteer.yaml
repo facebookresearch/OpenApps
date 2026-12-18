@@ -1,0 +1,90 @@
+# Places the map's search answers without asking Nominatim (see geocoder.py).
+#
+# Every entry is a place some task or content pack already depends on, at the
+# coordinates the repo already holds for it -- nothing here was fetched:
+#
+# * the save-place targets in config/tasks/ (SavePlaceTask: Paris, Bockelwitz,
+#   the Eiffel Tower, and default_tasks' Colosseum, Sydney Opera House, Tokyo
+#   and Golden Gate Bridge), at the task's own latitude/longitude, so a saved
+#   result is scored at distance 0 whatever `tolerance_km` the task sets, and
+#   named in English as the task is: Nominatim names a place in its local
+#   language ("Colosseo", "東京都"), which the name match rejects;
+# * the five NYC landmarks of config/apps/maps/content/default.yaml, at the
+#   pack's coordinates, so searching one lands on the pin already saved;
+# * New York itself, at the pack's `init_location`.
+#
+# `display_name` follows Nominatim's "primary, area, ..., country" form, and
+# its first comma-separated part is the place name the tasks score against
+# (`_normalize_map_locations` keeps only that part). `aliases` are queries
+# that resolve here after `normalize_query` (case, accents, punctuation and a
+# leading "the" ignored), on top of the display name and its first part.
+# test_maps_search.py checks each SavePlaceTask is satisfied by its entry.
+
+- display_name: "Paris, Île-de-France, France métropolitaine, France"
+  lat: "48.8589"
+  lon: "2.32"
+  aliases: ["Paris, France", "Paris, Ile-de-France", "Paris, Île-de-France, France"]
+
+- display_name: "Eiffel Tower, Champ de Mars, Paris, Île-de-France, France métropolitaine, 75007, France"
+  lat: "48.8584"
+  lon: "2.2945"
+  aliases: ["Eiffel Tower, Paris", "Eiffel Tower, Paris, France", "Eiffel Tower, France", "Tour Eiffel"]
+
+- display_name: "Bockelwitz, Leisnig, Mittelsachsen, Sachsen, Deutschland"
+  lat: "51.1991"
+  lon: "12.9568"
+  aliases: ["Bockelwitz, Germany", "Bockelwitz, Deutschland", "Bockelwitz, Leisnig", "Bockelwitz, Sachsen"]
+
+- display_name: "Colosseum, Piazza del Colosseo, Celio, Roma, Lazio, 00184, Italia"
+  lat: "41.8902"
+  lon: "12.4922"
+  aliases: ["Colosseum, Rome", "Colosseum, Rome, Italy", "Colosseum in Rome", "Roman Colosseum",
+            "Coliseum", "Colosseo", "Kolosseum", "罗马斗兽场", "斗兽场"]
+
+- display_name: "Sydney Opera House, Bennelong Point, Sydney, New South Wales, 2000, Australia"
+  lat: "-33.8568"
+  lon: "151.2153"
+  aliases: ["Sydney Opera House, Sydney", "Sydney Opera House, Australia", "Opera House, Sydney",
+            "Opernhaus Sydney", "悉尼歌剧院"]
+
+- display_name: "Tokyo, Japan"
+  lat: "35.6769"
+  lon: "139.7639"
+  aliases: ["Tokyo, Japan", "Tokio", "Tokio, Japan", "東京", "東京都", "東京都, 日本", "东京", "东京, 日本"]
+
+- display_name: "Golden Gate Bridge, San Francisco, California, United States"
+  lat: "37.8199"
+  lon: "-122.4783"
+  aliases: ["Golden Gate Bridge, San Francisco", "Golden Gate Bridge, San Francisco, CA",
+            "Golden Gate Bridge in San Francisco",
+            "Golden-Gate-Brücke", "金门大桥"]
+
+- display_name: "Statue of Liberty, Liberty Island, Manhattan, New York County, New York, United States"
+  lat: "40.6892"
+  lon: "-74.0445"
+  aliases: ["Statue of Liberty, New York", "Statue of Liberty, NYC", "Statue of Liberty, New York City"]
+
+- display_name: "Central Park, Manhattan, New York County, New York, United States"
+  lat: "40.7829"
+  lon: "-73.9654"
+  aliases: ["Central Park, New York", "Central Park, NYC", "Central Park, New York City", "Central Park, Manhattan"]
+
+- display_name: "Brooklyn Bridge, Manhattan, New York County, New York, United States"
+  lat: "40.7061"
+  lon: "-73.9969"
+  aliases: ["Brooklyn Bridge, New York", "Brooklyn Bridge, NYC", "Brooklyn Bridge, New York City"]
+
+- display_name: "Times Square, Manhattan, New York County, New York, United States"
+  lat: "40.7580"
+  lon: "-73.9855"
+  aliases: ["Times Square, New York", "Times Square, NYC", "Times Square, New York City", "Times Square, Manhattan"]
+
+- display_name: "Empire State Building, 350, Fifth Avenue, Manhattan, New York County, New York, 10118, United States"
+  lat: "40.748817"
+  lon: "-73.985428"
+  aliases: ["Empire State Building, New York", "Empire State Building, NYC", "Empire State Building, New York City"]
+
+- display_name: "New York, United States"
+  lat: "40.7831"
+  lon: "-73.9712"
+  aliases: ["New York City", "NYC", "New York, NY", "New York City, United States", "New York, USA"]

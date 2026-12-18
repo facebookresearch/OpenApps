@@ -198,6 +198,14 @@
             font-size: var(--font-size-sm);
         }
 
+        /* "Searching...", "No results for ...", "Search is unavailable":
+           text in the results box, not a clickable row. */
+        .search-message {
+            padding: var(--space) calc(var(--space) * 1.5);
+            font-size: var(--font-size-sm);
+            color: var(--color-muted);
+        }
+
         .search-result-item:last-child {
             border-bottom: none;
         }
@@ -1233,16 +1241,47 @@
             }
         }
 
-        // Search functionality
+        // Search goes through the server (/maps/search), which answers task
+        // places from a bundled gazetteer, caches, and retries Nominatim. A
+        // failure is an error here, never an empty list: "no such place" and
+        // "search is down, try again" must read differently to the agent.
         async function searchLocation(query) {
-            const response = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(query)}`);
-            const data = await response.json();
-            return data;
+            const response = await fetch(`/maps/search?q=${encodeURIComponent(query)}`);
+            if (!response.ok) {
+                throw new Error(`search unavailable (HTTP ${response.status})`);
+            }
+            return await response.json();
         }
 
-        function displaySearchResults(results) {
+        // One line of feedback in a results list, announced to assistive tech
+        // (and present in the accessibility tree an agent reads).
+        function showSearchMessage(resultsDiv, text) {
+            resultsDiv.innerHTML = '';
+            const message = document.createElement('div');
+            message.className = 'search-message';
+            message.setAttribute('role', 'status');
+            message.textContent = text;
+            resultsDiv.appendChild(message);
+        }
+
+        async function runMainSearch(query) {
+            const searchResults = document.getElementById('searchResults');
+            showSearchMessage(searchResults, TEXT.searching_label);
+            try {
+                displaySearchResults(await searchLocation(query), query);
+            } catch (error) {
+                showSearchMessage(searchResults, TEXT.search_unavailable_label);
+                console.error('Search error:', error);
+            }
+        }
+
+        function displaySearchResults(results, query) {
             const searchResults = document.getElementById('searchResults');
             searchResults.innerHTML = '';
+            if (!results || results.length === 0) {
+                showSearchMessage(searchResults, fmt(TEXT.no_results_for_label, { query }));
+                return;
+            }
 
             results.forEach(result => {
                 const item = document.createElement('div');
@@ -1307,8 +1346,7 @@
         document.getElementById('searchBtn').addEventListener('click', async () => {
             const query = document.getElementById('searchInput').value;
             if (query) {
-                const results = await searchLocation(query);
-                displaySearchResults(results);
+                await runMainSearch(query);
             }
         });
 
@@ -1317,8 +1355,7 @@
             if (e.key === 'Enter') {
                 const query = e.target.value;
                 if (query) {
-                    const results = await searchLocation(query);
-                    displaySearchResults(results);
+                    await runMainSearch(query);
                 }
             }
         });
@@ -1360,7 +1397,7 @@
                 e.preventDefault(); 
                 e.stopPropagation(); 
                 if (input.value) {
-                    resultsDiv.textContent = TEXT.searching_label;
+                    showSearchMessage(resultsDiv, TEXT.searching_label);
                     try {
                         const results = await searchLocation(input.value);
                         resultsDiv.innerHTML = ''; 
@@ -1384,10 +1421,10 @@
                                 resultsDiv.appendChild(item);
                             });
                         } else {
-                            resultsDiv.textContent = TEXT.no_results_label;
+                            showSearchMessage(resultsDiv, fmt(TEXT.no_results_for_label, { query: input.value }));
                         }
                     } catch (error) {
-                        resultsDiv.textContent = TEXT.search_failed_label;
+                        showSearchMessage(resultsDiv, TEXT.search_unavailable_label);
                         console.error("Search error:", error);
                     }
                 } else {
@@ -1405,10 +1442,13 @@
         });
         {% endif %}
 
-        // Function to handle clicking outside search results
+        // Function to handle clicking outside search results. The Search
+        // button counts as inside: its click bubbles here after it has put
+        // "Searching..." in the box, which must not be wiped straight away.
         function handleClickOutside(event, resultsDiv) {
             if (!resultsDiv.contains(event.target) &&
                 !event.target.matches('#searchInput') &&
+                !event.target.matches('#searchBtn') &&
                 !event.target.matches('#fromLocation') &&
                 !event.target.matches('#toLocation') &&
                 !event.target.matches('.search-btn')) {

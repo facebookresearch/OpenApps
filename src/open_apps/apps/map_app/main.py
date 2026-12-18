@@ -15,6 +15,7 @@ from fasthtml.common import *
 import requests
 import json
 from open_apps.i18n import html_lang, language_of, t
+from open_apps.apps.map_app.geocoder import Geocoder, GeocoderUnavailable
 from open_apps.theme import render_theme_css, resolve_theme, theme_asset
 from datetime import datetime, timezone
 import subprocess
@@ -38,6 +39,9 @@ otp_process = None # Added: To store the OTP process
 OTP_SERVER_DIR = current_dir
 OTP_JAR_NAME = "otp-2.6.0-shaded.jar"
 OTP_DATA_DIR_NAME = "otp-data" # This will be relative to OTP_SERVER_DIR for the --load command
+# Place search (`/maps/search`). One per process, so its cache and its
+# 1-request-per-second spacing cover every search this web app serves.
+geocoder = Geocoder()
 
 OTP_JAR_PATH = os.path.join(OTP_SERVER_DIR, OTP_JAR_NAME)
 OTP_STARTUP_COMMAND_LIST = [
@@ -68,6 +72,9 @@ def stop_otp_server(): # Added
 def set_environment(config):
     global app, landmarks, otp_process, OTP_STARTUP_COMMAND_LIST, OTP_SERVER_DIR
     app.config = config
+    # Runs at startup and on every reset, i.e. once per episode: the counts
+    # describe this episode's searches. The cache stays valid and is kept.
+    geocoder.reset_stats()
     db = database(config.maps.database_path)
     landmarks = db.create(Landmark, pk="name")
     # populate landmarks from config
@@ -169,8 +176,8 @@ LABELS: dict[str, str] = {
     "marker_aria_label": "Marker for {name}",
     "delete_place_aria_label": "Delete {name}",
     "searching_label": "Searching...",
-    "no_results_label": "No results found.",
-    "search_failed_label": "Search failed.",
+    "no_results_for_label": 'No results for "{query}".',
+    "search_unavailable_label": "Search is unavailable right now. Please try again.",
     "error_label": "Error:",
     "select_both_label": "Please select both locations",
     "no_route_legs_label": "No route found or route has no legs.",
@@ -329,6 +336,37 @@ async def map_page(request: Request):
             "theme_css": render_theme_css(resolve_theme(app.config, "maps")),
         },
     )
+
+
+@app.get("/maps/search")
+def search_places(q: str, request: Request):
+    """Place search for the page: Nominatim-shaped results, possibly empty.
+
+    A plain `def`, so FastAPI runs it in a worker thread: a search can wait
+    several seconds on Nominatim and must not stall the event loop serving
+    every other app. "Unavailable" is a 503 with the pack's message, never an
+    empty list, so the page can tell the agent "try again" apart from "no
+    such place" (see geocoder.py for the gazetteer, cache and retries).
+    """
+    try:
+        return geocoder.search(q, accept_language=request.headers.get("accept-language"))
+    except GeocoderUnavailable:
+        return Response(
+            json.dumps({"error": _label("search_unavailable_label")}, ensure_ascii=False),
+            status_code=503,
+            media_type="application/json",
+        )
+
+
+@app.get("/maps/geocoder_stats")
+def geocoder_stats():
+    """How this episode's searches were answered (see geocoder.OUTCOMES).
+
+    Not part of the state: `open_apps.state` never reads it and no task
+    scores it. The launcher records it with the episode, so map failures
+    caused by the geocoder can be split from agent failures.
+    """
+    return geocoder.stats()
 
 
 @app.get("/maps/where")
