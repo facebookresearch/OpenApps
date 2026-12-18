@@ -1082,9 +1082,9 @@ _LAYOUT_STYLES = Style("""
     /* ---------- Page column ----------
        A thread (and the split window) is a frame with the composer at its
        foot, so it has to fit in the window: the page is one column exactly
-       the window's height -- less the title bar and the dock's reserved
-       space -- with the header on top and the frame taking what is left, up
-       to the 80vh it always had. A fixed 80vh ignored the chrome: at 1280x800
+       the window's height -- less the title bar, the dock's reserved space
+       and the body's padding -- with the header on top and the frame taking
+       what is left, up to the 80vh it always had. A fixed 80vh ignored the chrome: at 1280x800
        the page ran 40px past the window and the message input sat under the
        dock, where a click on it opened a dock app instead. Flex rather than a
        calc of the header's height, so a theme's larger type cannot push the
@@ -1092,7 +1092,10 @@ _LAYOUT_STYLES = Style("""
     .msg-page.is-framed {
         display: flex;
         flex-direction: column;
-        height: calc(100vh - var(--oa-titlebar-h, 0px) - var(--oa-dock-space, 0px));
+        /* 2rem: the body's own `p-4`, top and bottom. It is a Tailwind
+           utility, so it only applies where the Tailwind CDN loads; without
+           it the page just ends 2rem short of the dock. */
+        height: calc(100vh - var(--oa-titlebar-h, 0px) - var(--oa-dock-space, 0px) - 2rem);
         /* A margin under the frame, so its rounded foot clears the window
            edge instead of sitting flush on it. */
         padding-bottom: var(--space);
