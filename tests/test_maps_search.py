@@ -139,6 +139,24 @@ class TestGazetteer:
     def test_accents_fold(self):
         assert geo.normalize_query("Paris, Île-de-France") == geo.normalize_query("paris ile de france")
 
+    @pytest.mark.parametrize("a, b", [
+        ("51.5, -0.1276", "51.5, 0.1276"),
+        ("-33.86, 151.21", "33.86, 151.21"),
+        ("51.5", "51 5"),
+    ])
+    def test_coordinates_keep_sign_and_decimal_point(self, a, b):
+        assert geo.normalize_query(a) != geo.normalize_query(b)
+
+    @pytest.mark.parametrize("query, key", [
+        ("51.5, -0.1276", "51.5 -0.1276"),
+        ("51.5,−0.1276", "51.5 -0.1276"),
+        ("Saint-Denis", "saint denis"),
+        ("A-1", "a 1"),
+        ("Route 66.", "route 66"),
+    ])
+    def test_number_punctuation(self, query, key):
+        assert geo.normalize_query(query) == key
+
     def test_every_default_landmark_is_bundled(self):
         """The five NYC places of the default content pack, at the pack's own
         coordinates, so a search for one lands on the pin already saved."""
@@ -248,6 +266,15 @@ class TestNetwork:
         assert g.search("qwxzzy") == []
         assert len(fake.calls) == 1
         assert g.stats()["empty"] == 1 and g.stats()["cache_hit"] == 1
+
+    def test_coordinates_with_opposite_signs_are_cached_apart(self, monkeypatch, clock):
+        london = {"display_name": "London, England", "lat": "51.5", "lon": "-0.1276"}
+        essex = {"display_name": "Romford, England", "lat": "51.5", "lon": "0.1276"}
+        fake = nominatim(monkeypatch, clock, FakeResponse(200, [london]), FakeResponse(200, [essex]))
+        g = make_geocoder(clock)
+        assert g.search("51.5, -0.1276") == [london]
+        assert g.search("51.5, 0.1276") == [essex]
+        assert len(fake.calls) == 2
 
     @pytest.mark.parametrize("transient", [
         requests.Timeout("read timed out"),

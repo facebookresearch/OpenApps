@@ -71,12 +71,25 @@ def normalize_query(query: str) -> str:
 
     Case, accents, punctuation, runs of whitespace and a leading "the" do not
     change what Nominatim returns, so "The Eiffel Tower!" and "eiffel tower"
-    share one entry.
+    share one entry. Numbers keep their sign and decimal point, so
+    "51.5, -0.1276" and "51.5, 0.1276" are different places, while a hyphen
+    between words ("Saint-Denis", "A-1") is still punctuation.
     """
     text = unicodedata.normalize("NFKD", query.casefold())
     text = "".join(c for c in text if not unicodedata.combining(c))
-    text = "".join(c if c.isalnum() else " " for c in text)
-    words = text.split()
+    kept = []
+    for i, c in enumerate(text):
+        before = text[i - 1] if i > 0 else ""
+        after = text[i + 1] if i + 1 < len(text) else ""
+        if c.isalnum():
+            kept.append(c)
+        elif c in "-−" and after.isdigit() and not before.isalnum():
+            kept.append("-")  # a minus sign, ASCII or U+2212
+        elif c == "." and before.isdigit() and after.isdigit():
+            kept.append(".")
+        else:
+            kept.append(" ")
+    words = "".join(kept).split()
     if len(words) > 1 and words[0] == "the":
         words = words[1:]
     return " ".join(words)

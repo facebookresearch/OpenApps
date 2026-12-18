@@ -29,8 +29,9 @@ directly. The answer comes from the first of:
    and New York. These never touch the network, and saving one scores at
    distance 0 whatever the task's `tolerance_km`.
 2. **The cache**: earlier answers in this web app, keyed by the normalised
-   query (case, accents, punctuation and a leading "the" ignored). Empty
-   answers are cached; failures never are.
+   query (case, accents, punctuation and a leading "the" ignored, but not a
+   number's sign or decimal point: "51.5, -0.1276" and "51.5, 0.1276" are
+   different queries). Empty answers are cached; failures never are.
 3. **Nominatim**, with a descriptive User-Agent, at most one request per
    second, a 2 s timeout per attempt, and up to three attempts with backoff
    on timeouts, connection errors, 5xx and 429. A search gives up after about
