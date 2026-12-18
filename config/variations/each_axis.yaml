@@ -23,8 +23,8 @@ parallel_tasks:
     - ["apps/theme=default", "apps/language=german"]
     - ["apps/theme=default", "apps/language=mandarin"]
     # layouts: every app with tasks on its first alternate layout, then on its
-    # second (contacts and passwords have only one, so they sit the second
-    # out on their default). The start page's broken_logos is an adversarial
+    # second (passwords has only one, so it sits the second out on its
+    # default). The start page's broken_logos is an adversarial
     # perturbation, not a layout, and is left out.
     - ["apps/theme=default", "apps/calendar/layout=agenda_first", "apps/todo/layout=kanban_board",
        "apps/messenger/layout=split_inbox", "apps/maps/layout=bottom_sheet",
@@ -35,5 +35,5 @@ parallel_tasks:
     - ["apps/theme=default", "apps/calendar/layout=sidebar_nav", "apps/todo/layout=grouped_sections",
        "apps/messenger/layout=compact_list", "apps/maps/layout=sidebar_left",
        "apps/code_editor/layout=sidebar_right", "apps/start_page/layout=clickable_logos",
-       "apps/files/layout=icons", "apps/openbanking/layout=grouped_by_date",
-       "apps/onlineshop/layout=compact_table"]
+       "apps/contacts/layout=avatar_grid", "apps/files/layout=icons",
+       "apps/openbanking/layout=grouped_by_date", "apps/onlineshop/layout=compact_table"]

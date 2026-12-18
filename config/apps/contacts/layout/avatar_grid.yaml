@@ -1,0 +1,6 @@
+# @package apps.contacts
+# The address book as a full-width grid of square avatar tiles. A contact's
+# card opens over the grid, closed by its back link: a panel popping out from
+# the window's right edge on a desktop, with the page narrowing clear of it,
+# and the whole screen on a phone. Same ids, routes and controls as `default`, plus that back link.
+layout: avatar_grid
