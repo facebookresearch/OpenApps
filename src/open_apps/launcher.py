@@ -421,8 +421,17 @@ class OpenAppsLauncher:
 
 
 class AgentLauncher(OpenAppsLauncher):
+    # Web-app startup (see `start_apps`). Defaults here; each is an optional
+    # config key, like `web_app_port`: `+app_start_attempts=5`.
+    #: Web-app starts to try when the chosen port turns out to be taken.
+    app_start_attempts: int = 3
+    #: Seconds to let the web app start before polling it.
+    app_head_start_s: float = 30
+
     def __init__(self, config: DictConfig):
         super().__init__(config)
+        self.app_start_attempts = int(self.config.get("app_start_attempts", self.app_start_attempts))
+        self.app_head_start_s = float(self.config.get("app_head_start_s", self.app_head_start_s))
 
     def _log_agent_results_to_wandb(self, exp_record: dict, exp_result):
         keys_to_save = [
@@ -666,14 +675,19 @@ class AgentLauncher(OpenAppsLauncher):
                 wandb.log({"episode_video": wandb.Video(str(recording), format="webm")})
                 wandb.run.summary["video_path"] = str(recording)
 
-    def cleanup(self, apps_process: subprocess.Popen):
+    def cleanup(self, apps_process: subprocess.Popen | None):
         if self.config.use_wandb:
             wandb.finish()
-        # Bounded (SIGKILL after 2 x 10 s), so it is safe to make it
-        # uninterruptible: a Ctrl-C mid-stop would leave the web app serving.
-        with sigint_deferred():
-            stop_process_group(apps_process)
+        if apps_process is not None:
+            # Bounded (SIGKILL after 2 x 10 s), so it is safe to make it
+            # uninterruptible: a Ctrl-C mid-stop would leave the web app serving.
+            with sigint_deferred():
+                stop_process_group(apps_process)
         print("OpenApps successfully stopped.")
+        self._release_webapp_handles()
+
+    def _release_webapp_handles(self) -> None:
+        """Close the web app's lifeline and log handle, if open."""
         lifeline = getattr(self, "_lifeline", None)
         if lifeline is not None:
             os.close(lifeline)
@@ -682,6 +696,66 @@ class AgentLauncher(OpenAppsLauncher):
         if webapp_log_fh is not None:
             webapp_log_fh.close()
             self._webapp_log_fh = None
+
+    def _webapp_log_says_port_taken(self, offset: int) -> bool:
+        """Whether this attempt's part of ``webapp.log`` (from ``offset``)
+        reports a bind failure on its port."""
+        log = Path(self.config.logs_dir) / "webapp.log"
+        try:
+            with open(log, errors="replace") as fh:
+                fh.seek(offset)
+                return "address already in use" in fh.read()
+        except OSError:
+            return False
+
+    def _reset_databases(self) -> None:
+        """Remove the job's databases dir, if it is inside its logs dir, so a
+        restarted web app seeds every app afresh."""
+        databases = Path(self.config.databases_dir).resolve()
+        logs = Path(self.config.logs_dir).resolve()
+        if databases != logs and logs in databases.parents and databases.is_dir():
+            shutil.rmtree(databases)
+
+    def start_apps(self) -> subprocess.Popen:
+        """Start the web app and wait until it serves, on a fresh port if the
+        chosen one was taken in the meantime.
+
+        ``pick_empty_port`` only checks that a port is free; nothing holds it
+        until the server binds, ~30 s later. Two jobs on one node with the
+        same job id scan from the same port (``_job_port_offset``), so both can
+        pick it and the second server dies on bind. Any other startup failure
+        still raises at once.
+        """
+        log = Path(self.config.logs_dir) / "webapp.log"
+        for attempt in range(1, self.app_start_attempts + 1):
+            offset = log.stat().st_size if log.exists() else 0
+            apps_process = self.launch_apps_via_shell()
+            try:
+                # `serve()` blocks, so there is no ready signal to wait on:
+                # give the app a head start before polling.
+                sleep(self.app_head_start_s)
+                self.wait_until_apps_start(apps_process)
+                return apps_process
+            except RuntimeError:
+                taken = apps_process.poll() is not None and self._webapp_log_says_port_taken(offset)
+                stop_process_group(apps_process)
+                self._release_webapp_handles()
+                if not taken or attempt == self.app_start_attempts:
+                    raise
+                # The server seeds the job's databases before it binds, so the
+                # next attempt would insert the same rows again (UNIQUE
+                # constraint failed). Start it from an empty databases dir.
+                self._reset_databases()
+                self.web_app_port = self.pick_empty_port(start_port=self.web_app_port + 1)
+                self.web_app_url = f"http://{self.web_app_host}:{self.web_app_port}"
+                print(f"Port was taken before the web app bound it; retrying on {self.web_app_url}")
+            except BaseException:
+                # Ctrl-C or a sweep's SIGTERM mid-start: launch()'s `finally`
+                # has no handle on this process yet, so stop it here.
+                stop_process_group(apps_process)
+                self._release_webapp_handles()
+                raise
+        raise AssertionError("unreachable")
 
     def wait_until_apps_start(self, apps_process, times_to_wait: int = 10):
         is_app_running = False
@@ -735,17 +809,12 @@ class AgentLauncher(OpenAppsLauncher):
         Launches open apps environment and orchestrates agent to perform the task.
         """
         self.check_task_can_run()
-        apps_process = self.launch_apps_via_shell()
+        apps_process = None
         # `finally`, so the web app is stopped on every way out: a server that
         # never came up, an agent error, and Ctrl-C, which raises
         # KeyboardInterrupt and so slips past `except Exception`.
         try:
-            # `serve()` blocks, so there is no ready signal to wait on: give the
-            # app a head start before polling. Inside the `try`, so a Ctrl-C (or
-            # a sweep's SIGTERM) during the wait still stops the web app --
-            # outside it, the first 30 s of every run leaked one.
-            sleep(30)
-            self.wait_until_apps_start(apps_process)
+            apps_process = self.start_apps()
             # TODO: check if agent model is available in case of VLLM or API
             self.launch_agent()
         except Exception as e:
