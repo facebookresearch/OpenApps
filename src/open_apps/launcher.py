@@ -420,8 +420,17 @@ class OpenAppsLauncher:
 
 
 class AgentLauncher(OpenAppsLauncher):
+    # Web-app startup (see `start_apps`). Defaults here; each is an optional
+    # config key, like `web_app_port`: `+app_start_attempts=5`.
+    #: Web-app starts to try when the chosen port turns out to be taken.
+    app_start_attempts: int = 3
+    #: Seconds to let the web app start before polling it.
+    app_head_start_s: float = 30
+
     def __init__(self, config: DictConfig):
         super().__init__(config)
+        self.app_start_attempts = int(self.config.get("app_start_attempts", self.app_start_attempts))
+        self.app_head_start_s = float(self.config.get("app_head_start_s", self.app_head_start_s))
 
     def _log_agent_results_to_wandb(self, exp_record: dict, exp_result):
         keys_to_save = [
@@ -661,11 +670,6 @@ class AgentLauncher(OpenAppsLauncher):
             webapp_log_fh.close()
             self._webapp_log_fh = None
 
-    #: Web-app starts to try when the chosen port turns out to be taken.
-    APP_START_ATTEMPTS = 3
-    #: Seconds to let the web app start before polling it.
-    APP_HEAD_START_S = 30
-
     def _webapp_log_says_port_taken(self, offset: int) -> bool:
         """Whether this attempt's part of ``webapp.log`` (from ``offset``)
         reports a bind failure on its port."""
@@ -696,20 +700,20 @@ class AgentLauncher(OpenAppsLauncher):
         still raises at once.
         """
         log = Path(self.config.logs_dir) / "webapp.log"
-        for attempt in range(1, self.APP_START_ATTEMPTS + 1):
+        for attempt in range(1, self.app_start_attempts + 1):
             offset = log.stat().st_size if log.exists() else 0
             apps_process = self.launch_apps_via_shell()
             try:
                 # `serve()` blocks, so there is no ready signal to wait on:
                 # give the app a head start before polling.
-                sleep(self.APP_HEAD_START_S)
+                sleep(self.app_head_start_s)
                 self.wait_until_apps_start(apps_process)
                 return apps_process
             except RuntimeError:
                 taken = apps_process.poll() is not None and self._webapp_log_says_port_taken(offset)
                 stop_process_group(apps_process)
                 self._release_webapp_handles()
-                if not taken or attempt == self.APP_START_ATTEMPTS:
+                if not taken or attempt == self.app_start_attempts:
                     raise
                 # The server seeds the job's databases before it binds, so the
                 # next attempt would insert the same rows again (UNIQUE

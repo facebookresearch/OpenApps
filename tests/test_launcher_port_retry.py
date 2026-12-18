@@ -10,8 +10,11 @@ and fails at once on any other startup error.
 """
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
+from hydra import compose, initialize_config_dir
+from hydra.core.global_hydra import GlobalHydra
 from omegaconf import OmegaConf
 
 from open_apps.launcher import AgentLauncher
@@ -31,7 +34,7 @@ def _launcher(tmp_path, outcomes):
     launcher.web_app_port = 14701
     launcher.web_app_url = "http://localhost:14701"
     launcher._webapp_log_fh = None
-    launcher.APP_HEAD_START_S = 0
+    launcher.app_head_start_s = 0
     started = []
     plan = iter(outcomes)
 
@@ -87,10 +90,10 @@ def test_any_other_startup_failure_raises_without_retrying(tmp_path):
 
 
 def test_a_port_taken_every_time_gives_up_after_the_attempts(tmp_path):
-    launcher, started = _launcher(tmp_path, ["taken"] * AgentLauncher.APP_START_ATTEMPTS + ["ok"])
+    launcher, started = _launcher(tmp_path, ["taken"] * 3 + ["ok"])
     with pytest.raises(RuntimeError):
         launcher.start_apps()
-    assert len(started) == AgentLauncher.APP_START_ATTEMPTS
+    assert len(started) == launcher.app_start_attempts == 3
 
 
 def test_a_bind_error_from_an_earlier_attempt_does_not_count_again(tmp_path):
@@ -132,3 +135,24 @@ def test_the_databases_reset_stays_inside_the_logs_dir(tmp_path):
     launcher.config.databases_dir = str(outside)
     launcher._reset_databases()
     assert outside.is_dir()
+
+
+def _composed_launcher(tmp_path, *overrides):
+    GlobalHydra.instance().clear()
+    config_dir = str(Path(__file__).resolve().parent.parent / "config")
+    with initialize_config_dir(version_base=None, config_dir=config_dir):
+        config = compose(
+            config_name="config",
+            overrides=[f"logs_dir={tmp_path}", "+web_app_port=14701", *overrides],
+        )
+    return AgentLauncher(config)
+
+
+def test_start_attempts_and_head_start_default_to_3_and_30_s(tmp_path):
+    launcher = _composed_launcher(tmp_path)
+    assert (launcher.app_start_attempts, launcher.app_head_start_s) == (3, 30)
+
+
+def test_start_attempts_and_head_start_are_configurable(tmp_path):
+    launcher = _composed_launcher(tmp_path, "+app_start_attempts=5", "+app_head_start_s=12")
+    assert (launcher.app_start_attempts, launcher.app_head_start_s) == (5, 12)
