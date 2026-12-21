@@ -1,4 +1,4 @@
-"""Tests for native tool calling in `VLLMChatModel` (the DeepSeek config).
+"""Tests for native tool calling in `VLLMChatModel`.
 
 With `tools` set, the request carries the computer_use schema as `tools=` and
 the server's --tool-call-parser returns `message.tool_calls`. The reply is
@@ -19,7 +19,10 @@ from hydra import compose, initialize
 from open_apps.agent.action_parsers.qwen3vl import Qwen3VLActionParser
 from open_apps.agent.vLLM_agent import render_tool_call_message, with_native_tools
 
-NATIVE_AGENTS = ["DeepSeek-V4.1-Flash-computer-use"]
+NATIVE_AGENTS = {
+    "DeepSeek-V4.1-Flash-computer-use": "required",
+    "Muse-Glimmer-1.5-30B-computer-use": "auto",
+}
 
 
 def tool_call(name: str, arguments: dict | str):
@@ -68,10 +71,10 @@ def test_reply_without_a_tool_call_has_no_tool_call_block():
     assert "<tool_call>" not in render_tool_call_message(message(content="I think I'm done."))
 
 
-@pytest.mark.parametrize("agent", NATIVE_AGENTS)
-def test_native_configs_send_a_json_serializable_schema(agent):
+@pytest.mark.parametrize(("agent", "tool_choice"), NATIVE_AGENTS.items())
+def test_native_configs_send_a_json_serializable_schema(agent, tool_choice):
     model = chat_model(agent)
-    assert model.tool_choice == "required"
+    assert model.tool_choice == tool_choice
     assert [t["function"]["name"] for t in model.tools] == ["computer_use"]
     json.dumps(model.tools)  # the OpenAI client serializes this verbatim
 
@@ -92,7 +95,7 @@ def test_request_carries_tools_and_reply_is_flattened():
         msg = message(tool_calls=[tool_call("computer_use", {"action": "wait"})])
         return SimpleNamespace(choices=[SimpleNamespace(message=msg)])
 
-    tools = chat_model(NATIVE_AGENTS[0]).tools
+    tools = chat_model("DeepSeek-V4.1-Flash-computer-use").tools
     completion = with_native_tools(fake_create, tools, "required")(
         model="m", messages=[], logprobs=False
     )

@@ -43,6 +43,18 @@ The DeepSeek V4.1 Flash computer-use agent requires a vLLM server with the
 `computer_use` schema requires exactly two integers for click coordinates
 `[x, y]` and scroll deltas `[dx, dy]`.
 
+The Muse Glimmer 1.5 30B computer-use agent uses screenshots and the model's
+native tool calls. The BF16 checkpoint requires a vLLM build that includes
+[Muse Glimmer 1.5 support](https://github.com/vllm-project/vllm/pull/75696).
+
+```bash
+vllm serve meta-models/Muse-Glimmer-1.5-30B --host 0.0.0.0 \
+  --api-key AMI_RULZ --max-model-len 32768 \
+  --enable-auto-tool-choice --tool-call-parser muse_glimmer --reasoning-parser muse_glimmer
+```
+
+Select it with `agent=Muse-Glimmer-1.5-30B-computer-use agent.hostname=<node>`.
+
 ## Configuring Your Policy
 
 Our agent policies are built on top of [AgentLab](https://github.com/ServiceNow/AgentLab). Our setup enables automatic configuration of your prompt with config flags.

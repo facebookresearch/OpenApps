@@ -1,0 +1,11 @@
+# Serve the BF16 checkpoint with vLLM including PR #75696 (Glimmer 1.5 support):
+#   --enable-auto-tool-choice --tool-call-parser muse_glimmer --reasoning-parser muse_glimmer
+defaults:
+- native-tool-call-computer-use
+- _self_
+
+model_name: meta-models/Muse-Glimmer-1.5-30B
+model_pretty_name: Muse Glimmer 1.5 30B
+client_type: vllm
+# Muse emits its own ATEM tool-call format, which vLLM decodes in auto mode.
+tool_choice: auto
